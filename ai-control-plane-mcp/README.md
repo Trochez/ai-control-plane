@@ -1,0 +1,228 @@
+# AI Control Plane MCP Gateway v1.0.1
+
+**Servidor MCP local de control de infraestructura, preparado para Linux/Ubuntu/WSL2.**
+
+Implementación basada en Python 3.11+ y en la especificación MCP JSON-RPC, sin paquetes Python de terceros. Incluye transporte **stdio** y **Streamable HTTP stateless** (`POST /mcp`, respuestas `application/json`, sin servidor de notificaciones SSE). Implementa negociación `initialize` con versiones MCP `2025-11-25`, `2025-06-18` y `2025-03-26`. Los clientes MCP modernos que prueban `server/discover` reciben `Method not found` y deben hacer fallback a `initialize`; este servidor NO implementa directamente el ciclo `2026-07-28`.
+
+## 1. Inicio inmediato (Ubuntu/WSL)
+
+Descomprime el paquete **fuera de cualquier directorio que vayas a exponer por MCP**; por ejemplo, en `~/services/ai-control-plane-mcp`. Requiere `python3 >= 3.11`; para `ssh`, `git` o `docker` se necesitan los binarios correspondientes.
+
+```bash
+cd ~/services/ai-control-plane-mcp
+chmod +x install-local.sh
+./install-local.sh
+nano ~/.config/acp-mcp/config.toml
+./bin/acp-mcp doctor
+./bin/acp-mcp selfcheck
+python3 -m unittest discover -s tests -v
+```
+
+En `[roots]` cambia `projects = "~/projects"` por tus carpetas reales, por ejemplo:
+
+```toml
+[roots]
+ai_control_plane = "/home/tu_usuario/works/ai-control-plane"
+bot_trading = "/home/tu_usuario/works/bot_trading"
+ai_loop = "/opt/ai-loop"
+```
+
+**Esas rutas deben existir, quedar fuera de `~/.local/state/acp-mcp`, y no incluir la carpeta de este servidor MCP ni su configuración**. Usa `/mnt/d/works/...` para proyectos de Windows montados en WSL. Si un root de archivos incluye datos secretos, usa un root más estrecho en su lugar.
+
+### Ejecución local / Inspector
+
+```bash
+./bin/acp-mcp serve stdio
+# Alternativa: herramientas en clients MCP stdio que ejecuten el comando anterior.
+```
+
+Para desarrollo con HTTP configura un token aleatorio (mínimo 24 caracteres) y arranca:
+
+```bash
+export ACP_HTTP_BEARER_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(40))')"
+./bin/acp-mcp serve http
+# http://127.0.0.1:8765/mcp
+```
+
+No expongas directamente este puerto en Internet. Para MCP Inspector usando navegador local necesitas permitir expresamente el `Origin` de Inspector en `allowed_origins` y configurar el encabezado `Authorization: Bearer ...` en el cliente. Para servicios locales no navegador, normalmente no hay `Origin`.
+
+## 2. Conectar a ChatGPT Web (recomendado: Secure MCP Tunnel)
+
+**La conexión MCP nativa con ChatGPT Web depende del plan y permisos.** Según documentación de OpenAI (noviembre de 2026), Full MCP con escritura está disponible para Business/Enterprise/Edu; Pro mantiene limitaciones de lectura y Plus no tiene acceso garantizado a conexiones MCP personalizadas. El servidor también funciona con clientes MCP locales (Codex, Cline, OpenCode, etc.) que soporten `stdio`.
+
+1. En la consola OpenAI Platform, crea un `tunnel_id` con los permisos necesarios en la organización asociada al workspace ChatGPT.
+2. Descarga e instala el binario oficial `tunnel-client` desde su página de releases (no se incluye un binario de terceros en este paquete): https://github.com/openai/tunnel-client/releases/latest
+3. Usa **stdio**, que no abre ningún puerto HTTP local ni requiere tokens en el servidor:
+
+```bash
+export CONTROL_PLANE_API_KEY="<API key para el tunnel-client>"
+tunnel-client init \
+  --sample sample_mcp_stdio_local \
+  --profile acp-local \
+  --tunnel-id "<tunnel_id>" \
+  --mcp-command "/home/tu_usuario/services/ai-control-plane-mcp/bin/acp-mcp serve stdio"
+tunnel-client doctor --profile acp-local --explain
+tunnel-client run --profile acp-local
+```
+
+4. En **ChatGPT Web → Plugins → (+) → Add custom MCP server → Tunnel**, selecciona el túnel o introduce su `tunnel_id`, revisa permisos, crea el plugin y habilítalo en el chat.
+5. Prueba `server_info`, `list_roots` y `read_file` antes de habilitar escritura.
+
+Si no tienes estos permisos de ChatGPT, **no existe un ajuste dentro del servidor que habilite Full MCP en Plus**. Usa el servidor mediante un cliente local MCP soportado y conserva la posibilidad de conectarlo a ChatGPT más adelante.
+
+Documentación oficial:
+- https://developers.openai.com/api/docs/guides/secure-mcp-tunnels
+- https://developers.openai.com/plugins/deploy/connect-chatgpt
+- https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
+
+### Ejecutar el túnel automáticamente (opcional)
+
+Si el túnel funciona correctamente, copia `deployment/acp-tunnel.service.example` a `~/.config/systemd/user/acp-tunnel.service`, cambia la ruta del binario y crea `~/.config/acp-mcp/tunnel.env` con `CONTROL_PLANE_API_KEY=...`, con permisos `chmod 600`. Después:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now acp-tunnel
+journalctl --user -u acp-tunnel -f
+```
+
+En WSL2 el servicio depende de que la distribución permanezca ejecutándose. Un servicio systemd de usuario no garantiza que WSL siga activo cuando Windows lo detiene.
+
+## 3. Herramientas disponibles
+
+| Tipo | Herramientas | Autorización |
+|---|---|---|
+| Inventario | `server_info`, `list_roots`, `system_snapshot`, `process_list` | Lectura |
+| Archivos | `list_files`, `read_file`, `file_metadata`, `search_text` | Lectura y políticas de secreto |
+| Git | `git_status`, `git_diff` | Lectura |
+| Contenedores | `docker_ps`, `docker_logs` | Lectura, habilitación en TOML |
+| Servicios internos | `service_get` | Solo URLs/rutas exactas configuradas por operador |
+| SSH | `list_ssh_hosts` | Lectura |
+| ChatGPT Workspace Agents | `list_workspace_agents`, `workspace_agent_status` | Lectura, configuración opcional |
+| Trabajos | `list_jobs`, `job_status`, `job_log`, `audit_recent` | Lectura |
+| Archivos modificables | `write_file`, `make_directory` | `grant write` local y temporal |
+| Acciones privilegiadas | `request_action`, `execute_action` | Aprobación LOCAL exacta y de un solo uso |
+
+Las acciones privilegiadas admitidas son `run_command`, `ssh_command`, `start_plan`, `run_preflight`, `cancel_job`, `delete_file` y `docker_action` (`start/stop/restart`), además de `workspace_agent_trigger` (API oficial). No se expone ninguna herramienta para que ChatGPT apruebe su propia solicitud.
+
+### Ejemplo: escribir un archivo
+
+1. En la consola local, autoriza durante 30 minutos:
+
+```bash
+./bin/acp-mcp admin grant write --root bot_trading --minutes 30
+```
+
+2. Introduce `AUTHORIZE` cuando el servidor lo solicite. ChatGPT podrá entonces invocar `write_file`, suministrando un SHA-256 del archivo actual, o `""` para crear uno nuevo. Se rechazará si el archivo se modificó entre lectura y escritura.
+3. Revoca las concesiones al terminar:
+
+```bash
+./bin/acp-mcp admin revoke-grants
+```
+
+### Ejemplo: ejecutar un comando local
+
+ChatGPT primero llama a:
+
+```json
+{
+  "name": "request_action",
+  "arguments": {
+    "action": "run_command",
+    "arguments": {"root":"bot_trading", "cwd":".", "argv":["git", "status", "--short"]}
+  }
+}
+```
+
+La respuesta indica `request_id` (por ejemplo, `req_...`). En la **terminal local**:
+
+```bash
+./bin/acp-mcp admin pending
+./bin/acp-mcp admin approve req_<id_real>
+```
+
+Verás los argumentos exactos. Tras escribir `AUTHORIZE`, ChatGPT puede llamar a `execute_action` con **el mismo `action`, los mismos `arguments` y el `request_id`**. La autorización caduca tras 15 minutos y solo se puede usar una vez. Las órdenes se ejecutan sin `shell=True` y sin entrada estándar.
+
+Las herramientas read-only de Git no necesitan la secuencia anterior. Para tareas de larga duración, usa `start_plan` y consulta `job_status`/`job_log` con el identificador `job_...`.
+
+## 4. Integración ai-control-plane / Hermes / OpenCode
+
+Ajusta las rutas reales del ejecutor bajo `[agent]`:
+
+```toml
+[agent]
+start_command = "/opt/ai-loop/bin/start-loop-v3"
+preflight_command = "/opt/ai-loop/bin/preflight-v4.3"
+env_allowlist = ["OPENCODE_URL", "OMNIROUTE_API_KEY"]
+```
+
+Estas rutas son ejemplos derivados de documentación histórica del repositorio y **debes comprobar que los binarios existen y son ejecutables en tu instalación actual**. `env_allowlist` permite heredar variables de entorno solo de la cuenta que ejecuta el MCP; no expone valores al modelo. Es recomendable ejecutar el gateway y los workers como una cuenta dedicada con permisos mínimos. Si algún proceso necesita una credencial, colócala exclusivamente en su entorno seguro, fuera de cualquier root MCP.
+
+El flujo para lanzar un plan es `request_action(action="start_plan", arguments={"root":"ai_control_plane","plan":"plan_to_do/PLAN.md"})` → aprobación local → `execute_action(...)`. El servidor registra el PID y el estado en SQLite y guarda logs en el directorio privado de estado. `run_preflight` también requiere aprobación, puesto que no puede asegurarse que un script ajeno sea puramente de lectura.
+
+Para inspeccionar OpenCode por HTTP, añade un servicio configurado:
+
+```toml
+[services.opencode]
+base_url = "http://127.0.0.1:4096"
+allowed_paths = ["/global/health", "/session"]
+```
+
+`service_get` solamente admite las rutas exactas de `allowed_paths`. Si el servicio exige token, añade `header_env="NOMBRE_VARIABLE"` e inyéctalo en el entorno del gateway. No utiliza acceso HTTP arbitrario y no sigue redirecciones.
+
+### SSH a infraestructura remota
+
+```toml
+[ssh.hosts.prod]
+hostname = "10.0.0.10"
+user = "deploy"
+port = 22
+identity_file = "~/.ssh/id_ed25519"
+known_hosts = "~/.ssh/known_hosts"
+```
+
+Comprueba de forma manual que el host está en `known_hosts` y que la cuenta tiene permisos apropiados. Las llamadas remotas requieren aprobación local exacta, `BatchMode=yes`, `StrictHostKeyChecking=yes` y no reenvían el agente SSH. No requieren pasar claves privadas a ChatGPT.
+
+### Salida hacia ChatGPT: Workspace Agents API opcional
+
+Se admite **activar un Workspace Agent publicado** desde el gateway. Requiere acceso Business/Enterprise y un token específico de Workspace Agents (no sirve una API key de OpenAI Platform):
+
+```toml
+[workspace_agents.reviewer]
+trigger_id = "agtch_YOUR_PUBLISHED_API_TRIGGER_ID"
+token_env = "WORKSPACE_AGENT_ACCESS_TOKEN"
+```
+
+Arranca el gateway con `WORKSPACE_AGENT_ACCESS_TOKEN` definido fuera de los roots MCP. Solicita `request_action(action="workspace_agent_trigger", arguments={"agent":"reviewer","input":"Revisa el estado del run...","conversation_key":"run-P000004","idempotency_key":"p000004-review-v1"})`, aprueba desde la terminal y llama a `execute_action`. El resultado de la API contiene un enlace de conversación y, normalmente, el identificador del run. Consulta con `workspace_agent_status` si devuelve `agent_trigger_run_id`.
+
+**Limitación oficial:** la API no devuelve el texto de la respuesta del Workspace Agent. `conversation_key` reutiliza el contexto del agente publicado, no recupera el historial de un chat normal. Más información: https://developers.openai.com/workspace-agents/trigger-runs
+
+## 5. Operación y seguridad
+
+- **Nunca ejecutes el servidor como root**, ni expongas `0.0.0.0`, ni habilites port forwarding al HTTP interno sin una pasarela OAuth/mTLS diseñada para ello.
+- Los permisos de escritura temporales están limitados al root aprobado. Las acciones que pueden afectar al sistema operativo, Git, Docker o SSH requieren una aprobación independiente y vinculada a los argumentos completos.
+- `write_file` limita el tamaño y usa sustitución atómica con control SHA. La eliminación comprueba SHA y requiere una aprobación por acción.
+- El servidor no muestra archivos denominados `.env`, contenidos de `.ssh`, `.aws`, `.git`, `.kube`, etc. Los resultados de procesos/servicios/logs se limitan en longitud; **ningún filtro puede garantizar que datos confidenciales escritos dentro de un documento ordinario no aparezcan al leerlo**.
+- Las herramientas MCP no pueden cambiar políticas de configuración, aprobar solicitudes ni modificar la base SQLite. El instalador rechaza roots que incluyan el código del propio servidor o su configuración/estado.
+- Los trabajos se inician como subprocesos en una sesión independiente; después de reiniciar el gateway, su exit code anterior puede quedar **desconocido**. La reconciliación automática de procesos posteriores al reinicio **no está implementada**; nunca cancela PIDs antiguos para evitar matar procesos ajenos.
+- Si usas SSH, Git o el loop supervisor, un comando explícitamente aprobado puede tener todos los privilegios normales del usuario del sistema. Los límites de archivos de las herramientas MCP **no son un sandbox del sistema operativo**. Para aislamiento fuerte, usa un usuario/VM/contenedor separado.
+- Para acceso remoto de varios usuarios y exposición HTTPS pública se necesitarían OAuth 2.1, control de usuarios/scopes y pasarela mTLS. **Este paquete no incluye un servidor OAuth ni admite despliegue público directo.**
+
+## 6. Pruebas
+
+```bash
+python3 -m unittest discover -s tests -v
+./bin/acp-mcp selfcheck
+```
+
+Incluye pruebas de negociación, listado MCP, operaciones, aprobación exacta de un solo uso, denegación de symlinks hacia secretos, bloqueo de traversal, escritura optimista y endpoint HTTP stateless. No se incluye una prueba real con la cuenta ChatGPT del usuario, el `tunnel_id` ni servidores SSH ajenos.
+
+## 7. Alcance de la comunicación bidireccional
+
+Desde ChatGPT se pueden invocar herramientas, recibir resultados y continuar el razonamiento en la misma conversación. La infraestructura puede iniciar trabajos en `ai-control-plane`, pero **no puede enviar mensajes arbitrarios a un chat normal existente ni recuperar su historial por MCP**. Para desencadenar agentes de ChatGPT desde fuera se requiere un adaptador específico de Workspace Agents API y un plan con acceso; este paquete **implementa el adaptador de activación y consulta de estado para Workspace Agents**, pero **no implementa MCP Events** ni captura respuestas del agente a través de esta API. El sentido de regreso disponible aquí es el resultado de cada llamada a herramientas y los resultados consultables de los jobs.
+
+La implementación es local-first y evita dependencias de pago para operaciones en la máquina, aunque la disponibilidad de ChatGPT MCP depende del plan contratado.
+
+
+## Nota de compatibilidad v1.0.1 para WSL / DrvFs
+
+Se ha corregido `write_file` al crear archivos nuevos en `/mnt/d`: no repite `chmod` después de `mkstemp`, que ya solicita modo 0600. En reemplazos de archivos existentes se mantiene `chmod` y la protección SHA. Ver `PATCH_NOTES_v1.0.1.md`.

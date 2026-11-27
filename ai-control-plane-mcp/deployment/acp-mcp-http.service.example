@@ -1,0 +1,20 @@
+# OPTIONAL loopback HTTP service for local MCP clients only.
+# Copy to ~/.config/systemd/user/acp-mcp-http.service and edit paths.
+# Keep the HTTP bearer secret in an EnvironmentFile outside MCP roots.
+[Unit]
+Description=AI Control Plane MCP HTTP on loopback
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/services/ai-control-plane-mcp
+ExecStart=%h/services/ai-control-plane-mcp/bin/acp-mcp serve http
+EnvironmentFile=%h/.config/acp-mcp/http.env
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ai-control-plane": {
+      "command": "/home/YOUR_USER/services/ai-control-plane-mcp/bin/acp-mcp",
+      "args": ["serve", "stdio"]
+    }
+  }
+}

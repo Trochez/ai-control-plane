@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-control-plane-mcp"
+version = "1.0.1"
+description = "Local-first MCP gateway for ai-control-plane with privileged action approvals"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+readme = "README.md"
+authors = [{name = "OpenAI generated implementation"}]
+dependencies = []
+
+[project.scripts]
+acp-mcp = "acp_mcp.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["acp_mcp*"]

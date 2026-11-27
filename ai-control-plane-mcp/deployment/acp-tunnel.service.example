@@ -1,0 +1,20 @@
+# OPTIONAL: run official OpenAI tunnel-client persistently as a user service.
+# Adjust ExecStart path and install tunnel-client from official releases.
+# Copy to ~/.config/systemd/user/acp-tunnel.service
+[Unit]
+Description=OpenAI Secure MCP Tunnel to AI Control Plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/tunnel-client run --profile acp-local
+EnvironmentFile=%h/.config/acp-mcp/tunnel.env
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

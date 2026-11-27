@@ -1,0 +1,53 @@
+# Copy this file outside the accessible roots: ~/.config/acp-mcp/config.toml
+# Only directories declared here are visible through file tools.
+[server]
+state_dir = "~/.local/state/acp-mcp"
+host = "127.0.0.1"
+port = 8765
+# For localhost HTTP mode only. stdio mode does not need a token.
+http_token_env = "ACP_HTTP_BEARER_TOKEN"
+allow_unauthenticated_loopback = false
+# Origin validation on HTTP. Leave empty for non-browser clients, which omit Origin.
+allowed_origins = []
+
+[roots]
+# Customize to existing directories on your machine, for example:
+projects = "~/projects"
+# ai_control_plane = "~/works/ai-control-plane"
+# bot_trading = "~/works/bot_trading"
+# ai_loop = "/opt/ai-loop"
+
+[policy]
+max_read_bytes = 262144
+max_write_bytes = 1048576
+max_tool_output = 50000
+command_timeout = 60
+enable_docker_read = false
+# Recommended to keep built-in secret patterns. Additional explicit protected names:
+denied_names = [".env", ".aws", ".ssh", ".kube", ".gnupg", ".config", ".git-credentials", ".npmrc", ".pypirc", ".netrc", ".git", ".venv", ".bash_history", ".zsh_history", ".docker", ".azure", ".local", ".terraform", "id_rsa", "id_ed25519", "credentials", "secrets"]
+
+[agent]
+# Uncomment after verifying your current ai-loop binary.
+# start_command = "/opt/ai-loop/bin/start-loop-v3"
+# preflight_command = "/opt/ai-loop/bin/preflight-v4.3"
+# Explicit environment variable names needed by the approved AI-loop executable.
+# Values are inherited by the child, never returned by any MCP tool.
+env_allowlist = []
+
+# [ssh.hosts.prod]
+# hostname = "10.0.0.10"
+# user = "deploy"
+# port = 22
+# identity_file = "~/.ssh/id_ed25519"
+# known_hosts = "~/.ssh/known_hosts"
+
+# [services.opencode]
+# base_url = "http://127.0.0.1:4096"
+# allowed_paths = ["/session", "/global/health"]
+# header_env = ""       # Optional environment variable holding bearer token
+
+# Optional outbound official Workspace Agents API integration (Business/Enterprise).
+# An access token is read from the environment, never returned via MCP.
+# [workspace_agents.reviewer]
+# trigger_id = "agtch_YOUR_PUBLISHED_API_TRIGGER_ID"
+# token_env = "WORKSPACE_AGENT_ACCESS_TOKEN"
