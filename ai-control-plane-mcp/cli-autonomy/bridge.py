@@ -1,0 +1,271 @@
+"""CLI-independent ACP job queue and stdio proxy. Python 3.11+, stdlib."""
+import argparse, concurrent.futures, contextlib, hashlib, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
+from pathlib import Path
+
+VERSION = "2.0.0-rc1"
+FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
+CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, idem TEXT UNIQUE NOT NULL, digest TEXT NOT NULL, session TEXT NOT NULL, workspace TEXT NOT NULL, adapter TEXT NOT NULL, prompt TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, finished REAL, code INTEGER, answer TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS recovery(job TEXT PRIMARY KEY);
+"""
+def uid(): return str(uuid.uuid4())
+def js(x): return json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+def scrub(s):
+    return re.sub(r"(?i)(?:sk-[\w-]{12,}|nvapi-[\w-]+|(?:authorization|api[_-]?key|token|password|secret)\s*[:=]\s*(?:bearer\s+)?[^\s,;]+)", "[REDACTED]", s or "")
+def argv_check(a):
+    if not isinstance(a,list) or not a or not all(isinstance(x,str) and "\x00" not in x for x in a): raise ValueError("Invalid local argv")
+    p=Path(a[0])
+    if not p.is_absolute() or p.suffix.lower() in (".bat",".cmd"): raise ValueError("Use an absolute native executable, not a shell script")
+def load(path):
+    c=json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if c.get("enabled") is not True: raise ValueError("Local policy not enabled")
+    if type(c["workers"]) is not int or not 1<=c["workers"]<=4 or not 10<=c["timeout_seconds"]<=7200: raise ValueError("Invalid limits")
+    config=Path(path).resolve(strict=True); source=Path(__file__).resolve()
+    state=Path(c["state_dir"]).resolve()
+    roots={k:Path(v).resolve(strict=True) for k,v in c["workspaces"].items()}
+    if not roots: raise ValueError("No workspaces")
+    for name,p in roots.items():
+        if not re.fullmatch(r"[\w-]{1,40}",name) or not p.is_dir() or p in (Path(p.anchor),Path.home().resolve()): raise ValueError("Invalid workspace")
+        if any(x==p or p in x.parents for x in (config,source,state)) or state in p.parents: raise ValueError("Policy, code and state must be outside workspaces")
+        if any(q!=name and (p==r or p in r.parents or r in p.parents) for q,r in roots.items()): raise ValueError("Overlapping workspaces")
+    if c["default_adapter"] not in c["adapters"]: raise ValueError("Unknown default adapter")
+    for name,a in c["adapters"].items():
+        if a["session_mode"] not in ("assigned","jsonl","none"): raise ValueError("Invalid session mode")
+        for field in ("start","resume"):
+            if field not in a:
+                if field=="start" or a["session_mode"]!="none": raise ValueError("Missing command template")
+                continue
+            argv_check(a[field])
+            if a[field].count("{prompt}")!=1 or any("{" in x or "}" in x for x in a[field] if x not in ("{prompt}","{session}")): raise ValueError("Use standalone placeholders only")
+            if field=="resume" and "{session}" not in a[field]: raise ValueError("Missing resume session placeholder")
+        if a["session_mode"]=="assigned" and "{session}" not in a["start"]: raise ValueError("Assigned session requires placeholder")
+    argv_check(c["legacy_argv"])
+    state.mkdir(parents=True,exist_ok=True)
+    c["state_dir"]=str(state); c["workspaces"]={k:str(v) for k,v in roots.items()}
+    return c
+
+class Queue:
+    def __init__(self,c):
+        self.c=c; self.path=Path(c["state_dir"])/"jobs-v2.sqlite3"
+        with self.db() as db: db.executescript(SCHEMA)
+    @contextlib.contextmanager
+    def db(self,write=False):
+        d=sqlite3.connect(self.path,timeout=15,isolation_level=None); d.row_factory=sqlite3.Row
+        try:
+            d.execute("PRAGMA busy_timeout=15000"); d.execute("PRAGMA journal_mode=WAL")
+            if write: d.execute("BEGIN IMMEDIATE")
+            yield d
+            if write: d.commit()
+        except BaseException:
+            if write: d.rollback()
+            raise
+        finally: d.close()
+    def submit(self,workspace,prompt,idempotency_key,session_id=None,adapter=None):
+        if workspace not in self.c["workspaces"]: raise ValueError("Workspace not authorized")
+        if not isinstance(prompt,str) or not 1<=len(prompt)<=7000 or "\x00" in prompt or prompt.startswith("-"): raise ValueError("Invalid prompt")
+        if not isinstance(idempotency_key,str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{8,128}",idempotency_key): raise ValueError("Invalid idempotency key")
+        if session_id is not None and not isinstance(session_id,str): raise ValueError("Invalid session")
+        with self.db(True) as d:
+            session=d.execute("SELECT * FROM sessions WHERE id=?",(session_id,)).fetchone() if session_id else None
+            adapter=adapter or (session["adapter"] if session else self.c["default_adapter"])
+            if adapter not in self.c["adapters"]: raise ValueError("Adapter not authorized")
+            digest=hashlib.sha256(js([workspace,prompt,session_id,adapter]).encode()).hexdigest()
+            old=d.execute("SELECT * FROM jobs WHERE idem=?",(idempotency_key,)).fetchone()
+            if old:
+                if old["digest"]!=digest: raise ValueError("Idempotency conflict")
+                return self.public(old)
+            if d.execute("SELECT count(*) FROM jobs WHERE status IN ('QUEUED','RUNNING')").fetchone()[0]>=100: raise ValueError("Queue full")
+            if session_id:
+                if not session or session["workspace"]!=workspace or session["adapter"]!=adapter or not session["native_id"]: raise ValueError("Session not ready or mismatched")
+                last=d.execute("SELECT status FROM jobs WHERE session=? ORDER BY created DESC LIMIT 1",(session_id,)).fetchone()
+                if not last or last[0]!="SUCCEEDED": raise ValueError("Session has unfinished or unsuccessful turn")
+                if self.c["adapters"][adapter]["session_mode"]=="none": raise ValueError("Adapter is stateless")
+            else:
+                session_id=uid(); d.execute("INSERT INTO sessions VALUES(?,?,?,NULL)",(session_id,workspace,adapter))
+            jid=uid(); d.execute("INSERT INTO jobs(id,idem,digest,session,workspace,adapter,prompt,status,created) VALUES(?,?,?,?,?,?,?,?,?)",(jid,idempotency_key,digest,session_id,workspace,adapter,prompt,"QUEUED",time.time()))
+            return self.public(d.execute("SELECT * FROM jobs WHERE id=?",(jid,)).fetchone())
+    @staticmethod
+    def public(r,output=False):
+        keys=["id","session","workspace","adapter","status","created","finished","code"]
+        return {k:r[k] for k in keys+(["answer","error"] if output else [])}
+    def status(self,job_id,output=False):
+        with self.db() as d:
+            r=d.execute("SELECT * FROM jobs WHERE id=?",(job_id,)).fetchone()
+            if not r: raise ValueError("Unknown job")
+            return self.public(r,output)
+    def list(self,limit=20):
+        if type(limit) is not int or not 1<=limit<=100: raise ValueError("Invalid limit")
+        with self.db() as d: return [self.public(r) for r in d.execute("SELECT * FROM jobs ORDER BY created DESC LIMIT ?",(limit,))]
+    def cancel(self,job_id):
+        with self.db(True) as d:
+            if d.execute("UPDATE jobs SET status='CANCELLED',finished=? WHERE id=? AND status='QUEUED'",(time.time(),job_id)).rowcount!=1: raise ValueError("Only queued jobs may be cancelled")
+        return self.status(job_id)
+    def info(self):
+        with self.db() as d:
+            h=d.execute("SELECT value FROM meta WHERE key='heartbeat'").fetchone()
+            blocked=[r[0] for r in d.execute("SELECT DISTINCT workspace FROM jobs WHERE status IN ('INTERRUPTED','TIMED_OUT') AND id NOT IN (SELECT job FROM recovery)")]
+        age=time.time()-float(h[0]) if h else None
+        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":self.c["default_adapter"],"worker_alive":age is not None and 0<=age<15,"blocked_workspaces":blocked,"workers":self.c["workers"],"legacy_approvals":"unchanged","model_selection":"CLI configuration"}
+    def heartbeat(self):
+        with self.db(True) as d: d.execute("INSERT OR REPLACE INTO meta VALUES('heartbeat',?)",(str(time.time()),))
+    def recover(self):
+        with self.db(True) as d: d.execute("UPDATE jobs SET status='INTERRUPTED',finished=?,error='Worker restarted; inspect before retry' WHERE status='RUNNING'",(time.time(),))
+    def ack(self,workspace):
+        if workspace not in self.c["workspaces"]: raise ValueError("Unknown workspace")
+        with self.db(True) as d: d.execute("INSERT OR IGNORE INTO recovery SELECT id FROM jobs WHERE workspace=? AND status IN ('INTERRUPTED','TIMED_OUT')",(workspace,))
+    def claim(self):
+        with self.db(True) as d:
+            if d.execute("SELECT count(*) FROM jobs WHERE status='RUNNING'").fetchone()[0]>=self.c["workers"]: return None
+            r=d.execute("""SELECT j.*,s.native_id FROM jobs j JOIN sessions s ON s.id=j.session WHERE j.status='QUEUED' AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.workspace=j.workspace AND (a.status='RUNNING' OR (a.status IN ('INTERRUPTED','TIMED_OUT') AND a.id NOT IN (SELECT job FROM recovery)))) ORDER BY j.created LIMIT 1""").fetchone()
+            if not r: return None
+            if r["workspace"] not in self.c["workspaces"] or r["adapter"] not in self.c["adapters"]:
+                d.execute("UPDATE jobs SET status='CANCELLED',finished=?,error='Policy removed' WHERE id=?",(time.time(),r["id"])); return None
+            d.execute("UPDATE jobs SET status='RUNNING' WHERE id=?",(r["id"],)); return dict(r)
+    def finish(self,j,status,code,answer,error,native_id=None):
+        with self.db(True) as d:
+            d.execute("UPDATE jobs SET status=?,finished=?,code=?,answer=?,error=? WHERE id=? AND status='RUNNING'",(status,time.time(),code,scrub(answer)[-16000:],scrub(error)[-16000:],j["id"]))
+            if status=="SUCCEEDED" and native_id: d.execute("UPDATE sessions SET native_id=? WHERE id=?",(native_id,j["session"]))
+
+def render(a,j):
+    native=j.get("native_id")
+    template=a["resume"] if native else a["start"]
+    return [j["prompt"] if x=="{prompt}" else (native or j["session"]) if x=="{session}" else x for x in template]
+def parse_jsonl(f,expected=None):
+    f.seek(0); native=None; answer=""; done=False
+    for raw in f:
+        try: e=json.loads(raw)
+        except (ValueError,UnicodeError): continue
+        if not isinstance(e,dict): continue
+        if e.get("type")=="thread.started": native=e.get("thread_id")
+        if e.get("type")=="item.completed" and isinstance(e.get("item"),dict) and e["item"].get("type")=="agent_message": answer=str(e["item"].get("text",""))
+        if e.get("type")=="turn.completed": done=True
+    if not done or not isinstance(native,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",native) or (expected and native!=expected): raise ValueError("Missing or mismatched Codex thread evidence")
+    return native,answer
+def tail(f):
+    f.seek(0,2); n=f.tell(); f.seek(max(0,n-16000)); return f.read().decode("utf-8","replace")
+def run_job(q,j):
+    c=q.c; a=c["adapters"][j["adapter"]]; p=None; code=None; state="FAILED"; native=None; answer=""; error=""
+    env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
+    with tempfile.TemporaryFile() as out,tempfile.TemporaryFile() as err:
+        try:
+            p=subprocess.Popen(render(a,j),cwd=c["workspaces"][j["workspace"]],env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,shell=False,start_new_session=os.name!="nt")
+            try: code=p.wait(timeout=c["timeout_seconds"])
+            except subprocess.TimeoutExpired:
+                state="TIMED_OUT"
+                if os.name=="nt":
+                    subprocess.run([str(Path(os.environ["SystemRoot"])/"System32"/"taskkill.exe"),"/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15,check=False)
+                else:
+                    import signal
+                    os.killpg(p.pid,signal.SIGKILL)
+                if p.poll() is None: p.kill()
+                code=p.wait(timeout=15)
+            if state!="TIMED_OUT" and code==0:
+                if a["session_mode"]=="jsonl": native,answer=parse_jsonl(out,j.get("native_id"))
+                else:
+                    answer=tail(out)
+                    if a["session_mode"]=="assigned": native=j.get("native_id") or j["session"]
+                state="SUCCEEDED"
+            elif state!="TIMED_OUT": answer=tail(out)
+        except Exception as e:
+            error=type(e).__name__+": "+str(e)
+            if p is not None and p.poll() is None:
+                state="INTERRUPTED"
+                try: p.kill(); p.wait(timeout=10)
+                except Exception: pass
+        q.finish(j,state,code,answer,tail(err)+"\n"+error,native)
+
+@contextlib.contextmanager
+def lock(path):
+    with open(Path(path)/"worker.lock","a+b") as f:
+        f.seek(0,2)
+        if not f.tell(): f.write(b"0"); f.flush()
+        f.seek(0)
+        if os.name=="nt":
+            import msvcrt
+            msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+        else:
+            import fcntl
+            fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        yield
+def worker(c,once=False):
+    q=Queue(c)
+    with lock(c["state_dir"]):
+        q.recover()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=c["workers"]) as pool:
+            fs=set()
+            while True:
+                q.heartbeat()
+                for f in list(fs):
+                    if f.done(): f.result(); fs.remove(f)
+                while len(fs)<c["workers"]:
+                    j=q.claim()
+                    if not j: break
+                    fs.add(pool.submit(run_job,q,j))
+                if once and not fs: return
+                time.sleep(.25)
+
+S={"type":"string"}
+def spec(name,description,props,required=(),read=True):
+    return {"name":name,"description":description,"inputSchema":{"type":"object","properties":props,"required":list(required),"additionalProperties":False},"annotations":{"readOnlyHint":read,"destructiveHint":not read,"idempotentHint":True,"openWorldHint":not read}}
+TOOLS=[
+spec("agent_info","Read local adapter policy and worker health",{}),
+spec("agent_submit","Queue a prompt for an operator-configured CLI and workspace; agent may use its locally configured coding tools.",{"workspace":S,"prompt":S,"idempotency_key":S,"session_id":S,"adapter":S},("workspace","prompt","idempotency_key"),False),
+spec("agent_status","Read job state",{"job_id":S},("job_id",)),
+spec("agent_result","Read final answer and diagnostics",{"job_id":S},("job_id",)),
+spec("agent_list_jobs","List jobs",{"limit":{"type":"integer","minimum":1,"maximum":100}}),
+spec("agent_cancel_queued","Cancel only queued work",{"job_id":S},("job_id",),False)]
+class Legacy:
+    def __init__(self,argv):
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
+        self.p=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=None,text=True,encoding="utf-8",bufsize=1,env=env)
+    def call(self,r):
+        self.p.stdin.write(js(r)+"\n"); self.p.stdin.flush()
+        if "id" not in r: return None
+        while True:
+            line=self.p.stdout.readline()
+            if not line: raise RuntimeError("Legacy MCP exited")
+            v=json.loads(line)
+            if v.get("id")==r["id"]: return v
+    def close(self):
+        self.p.stdin.close()
+        try: self.p.wait(timeout=3)
+        except subprocess.TimeoutExpired: self.p.terminate()
+def dispatch(q,legacy,r):
+    m=r.get("method"); params=r.get("params",{}); name=params.get("name")
+    if m=="tools/list":
+        res=legacy.call(r)
+        if "result" in res:
+            if res["result"].get("nextCursor"): raise ValueError("Legacy paginated list unsupported")
+            if set(t["name"] for t in res["result"]["tools"]) & set(t["name"] for t in TOOLS): raise ValueError("Tool name collision")
+            res["result"]["tools"]+=TOOLS
+        return res
+    handlers={"agent_info":q.info,"agent_submit":q.submit,"agent_status":q.status,"agent_result":lambda job_id:q.status(job_id,True),"agent_list_jobs":q.list,"agent_cancel_queued":q.cancel}
+    if m=="tools/call" and name in handlers:
+        try:
+            data=handlers[name](**params.get("arguments",{})); result={"content":[{"type":"text","text":js(data)}]}
+        except Exception as e: result={"isError":True,"content":[{"type":"text","text":scrub(str(e))}]}
+        return {"jsonrpc":"2.0","id":r.get("id"),"result":result}
+    return legacy.call(r)
+def serve(c):
+    sys.stdin.reconfigure(encoding="utf-8"); sys.stdout.reconfigure(encoding="utf-8")
+    q=Queue(c); legacy=Legacy(c["legacy_argv"])
+    try:
+        for line in sys.stdin:
+            r={}
+            try: r=json.loads(line); res=dispatch(q,legacy,r)
+            except Exception as e: res={"jsonrpc":"2.0","id":r.get("id") if isinstance(r,dict) else None,"error":{"code":-32603,"message":scrub(str(e))}}
+            if res is not None: print(js(res),flush=True)
+    finally: legacy.close()
+def main():
+    p=argparse.ArgumentParser(); p.add_argument("--config",required=True); p.add_argument("mode",choices=["serve","worker","once","doctor","ack-recovery"]); p.add_argument("--workspace"); a=p.parse_args(); c=load(a.config)
+    if a.mode=="serve": serve(c)
+    elif a.mode=="doctor": print(js(Queue(c).info()))
+    elif a.mode=="ack-recovery":
+        if not sys.stdin.isatty() or not a.workspace: raise PermissionError("Local interactive acknowledgment required")
+        with lock(c["state_dir"]):
+            if input("Inspect orphan processes and effects first; type ACK_RECOVERY: ")!="ACK_RECOVERY": raise PermissionError("Not acknowledged")
+            Queue(c).ack(a.workspace)
+    else: worker(c,a.mode=="once")
+if __name__=="__main__": main()
