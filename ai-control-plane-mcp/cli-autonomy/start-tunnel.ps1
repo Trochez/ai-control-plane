@@ -1,0 +1,12 @@
+$ErrorActionPreference='Stop'
+$Base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+$Py=(Get-Command python.exe).Source
+$TC=(Get-Command tunnel-client.exe).Source
+if(Get-Process tunnel-client -ErrorAction SilentlyContinue){throw 'Stop existing tunnel first; no duplicate tunnel clients.'}
+if(-not $env:CONTROL_PLANE_API_KEY){throw 'Use the local terminal that already has the existing tunnel runtime key loaded.'}
+$env:MCP_COMMAND='"{0}" "{1}" --config "{2}" serve' -f $Py.Replace('\','/'),(Join-Path $Base 'bridge.py').Replace('\','/'),(Join-Path $Base 'config.json').Replace('\','/')
+try{
+ & $TC doctor --profile pax-nvidia --explain
+ if($LASTEXITCODE -ne 0){throw 'Tunnel doctor failed'}
+ & $TC run --profile pax-nvidia
+}finally{Remove-Item Env:MCP_COMMAND -ErrorAction SilentlyContinue}

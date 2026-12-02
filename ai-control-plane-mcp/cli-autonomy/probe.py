@@ -1,0 +1,23 @@
+import json,subprocess,sys
+from pathlib import Path
+p=subprocess.Popen([sys.executable,str(Path(__file__).with_name("bridge.py")),"--config",sys.argv[1],"serve"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf-8")
+def rpc(r):
+    p.stdin.write(json.dumps(r)+"\n"); p.stdin.flush()
+    if "id" in r:
+        line=p.stdout.readline()
+        if not line: raise RuntimeError("No MCP response")
+        return json.loads(line)
+try:
+    r=rpc({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"local-probe","version":"1"}}})
+    assert "result" in r,r
+    rpc({"jsonrpc":"2.0","method":"notifications/initialized"})
+    r=rpc({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}})
+    names={t["name"] for t in r["result"]["tools"]}
+    assert {"agent_submit","agent_info","server_info","request_action","execute_action"}<=names and len(names)==30,names
+    r=rpc({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"agent_info","arguments":{}}})
+    assert not r["result"].get("isError"),r
+    print("MCP_DISCOVERY_PASS:",len(names))
+finally:
+    p.stdin.close()
+    try:p.wait(timeout=5)
+    except subprocess.TimeoutExpired:p.kill()
