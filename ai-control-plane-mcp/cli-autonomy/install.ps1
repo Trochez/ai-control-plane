@@ -33,7 +33,7 @@ if(-not $Adapters.ContainsKey($DefaultAdapter)){throw 'Default CLI not detected 
 & $Wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp selfcheck
 if($LASTEXITCODE -ne 0){throw 'Legacy MCP selfcheck failed'}
 Push-Location $PSScriptRoot
-try{& $Py -m unittest -v test_bridge; if($LASTEXITCODE -ne 0){throw 'Tests failed'}}finally{Pop-Location}
+try{& $Py -c 'import sys, unittest; suite=unittest.defaultTestLoader.loadTestsFromName("test_bridge"); result=unittest.TextTestRunner(stream=sys.stdout,verbosity=2).run(suite); sys.exit(0 if result.wasSuccessful() else 1)'; if($LASTEXITCODE -ne 0){throw 'Tests failed'}}finally{Pop-Location}
 New-Item -ItemType Directory -Force -Path $Base | Out-Null
 foreach($f in @('bridge.py','test_bridge.py','README.md','start-worker.ps1','start-tunnel.ps1','probe.py')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $Base -Force}
 $Roots=@{};$Roots[$Alias]=$Root
