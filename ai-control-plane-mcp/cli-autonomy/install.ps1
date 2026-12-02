@@ -33,11 +33,11 @@ if(-not $Adapters.ContainsKey($DefaultAdapter)){throw 'Default CLI not detected 
 & $Wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp selfcheck
 if($LASTEXITCODE -ne 0){throw 'Legacy MCP selfcheck failed'}
 Push-Location $PSScriptRoot
-try{& $Py -c 'import sys, unittest; suite=unittest.defaultTestLoader.loadTestsFromName("test_bridge"); result=unittest.TextTestRunner(stream=sys.stdout,verbosity=2).run(suite); sys.exit(0 if result.wasSuccessful() else 1)'; if($LASTEXITCODE -ne 0){throw 'Tests failed'}}finally{Pop-Location}
+try{& $Py (Join-Path $PSScriptRoot 'test_bridge.py'); if($LASTEXITCODE -ne 0){throw 'Tests failed'}}finally{Pop-Location}
 New-Item -ItemType Directory -Force -Path $Base | Out-Null
-foreach($f in @('bridge.py','test_bridge.py','README.md','start-worker.ps1','start-tunnel.ps1','probe.py')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $Base -Force}
+foreach($f in @('bridge.py','test_bridge.py','README.md','start-worker.ps1','start-tunnel.ps1','probe.py','run_probe.py')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $Base -Force}
 $Roots=@{};$Roots[$Alias]=$Root
 @{enabled=$true;workers=$Workers;timeout_seconds=$TimeoutSeconds;state_dir=(Join-Path $Base 'state');workspaces=$Roots;adapters=$Adapters;default_adapter=$DefaultAdapter;legacy_argv=@($Wsl,'-d','Ubuntu','-u','acpmcp','--exec','/opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp','serve','stdio')} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $Cfg -Encoding UTF8
-& $Py (Join-Path $Base 'probe.py') $Cfg
+& $Py (Join-Path $Base 'run_probe.py') $Cfg
 if($LASTEXITCODE -ne 0){Remove-Item -LiteralPath $Cfg;throw 'Discovery failed; policy disabled'}
 Write-Host "INSTALL_PASS: $Base"

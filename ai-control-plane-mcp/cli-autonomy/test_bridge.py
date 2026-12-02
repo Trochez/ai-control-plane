@@ -43,4 +43,4 @@ class Test(unittest.TestCase):
         p=Path(self.t.name)/"config.json"; p.write_text(json.dumps(self.c)); self.assertEqual(load(p)["default_adapter"],"pax")
         self.c["state_dir"]=self.c["workspaces"]["a"]; p.write_text(json.dumps(self.c))
         with self.assertRaises(ValueError): load(p)
-if __name__=="__main__": unittest.main()
+if __name__=="__main__": unittest.main(testRunner=unittest.TextTestRunner(stream=sys.stdout,verbosity=2))
