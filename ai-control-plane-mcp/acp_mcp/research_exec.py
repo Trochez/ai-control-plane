@@ -15,6 +15,9 @@ from pathlib import Path
 BWRAP = Path('/usr/bin/bwrap')
 MAX_OUTPUT = 1024 * 1024
 
+def trusted_rootfs(fs):
+    return fs.stat().st_uid==0 and not fs.stat().st_mode&0o022
+
 def profile(cfg, root, name):
     if root not in cfg.roots or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',name):
         raise PermissionError('Unknown root or profile')
@@ -30,7 +33,7 @@ def profile(cfg, root, name):
     # Only local operator defines all paths and the exact entry point.
     fs=Path(p['rootfs']).resolve(strict=True)
     source=Path(p['input']).resolve(strict=True)
-    if fs.stat().st_uid!=0 or fs.stat().st_mode&0o022:
+    if not trusted_rootfs(fs):
         raise PermissionError('Rootfs must be operator-owned and not group/other writable')
     if fs==Path('/') or source==Path('/') or not fs.is_dir() or not source.is_dir():
         raise PermissionError('Dedicated rootfs and curated inputs required')
