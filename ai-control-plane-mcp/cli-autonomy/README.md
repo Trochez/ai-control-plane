@@ -1,5 +1,24 @@
 # CLI-independent agent autonomy bridge 2.1.0-rc1
 
+## Optional unrestricted local command trust (gateway 1.1.0-rc2)
+
+**Danger: not a sandbox.** Disabled by default. The local operator can authorize any `run_command` argv for selected root aliases for at most 30 days. The alias constrains the initial working directory only, not the files, credentials, network or subprocesses reachable with the gateway user's OS permissions. Separate action-specific approvals are not a security boundary in this mode. Do not enable on a gateway account holding production or trading credentials. Revocation blocks future executions, not detached processes already started. Prior pending requests remain pending.
+
+After a full coordinated update and successful CI, run interactively (one confirmation for the listed roots):
+
+```powershell
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin trust-commands --root ai_control_plane p3r_research --minutes 43200
+```
+
+Type `TRUST_ARBITRARY_COMMANDS` only after reviewing the risks. Inspect/revoke locally:
+
+```powershell
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin command-trust-status
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin revoke-command-trust
+```
+
+Director: prefer typed `research_wsl_*` operations. When `request_action` returns `state=APPROVED` and `authorization=persistent_local_command_trust`, call `execute_action` with the same request ID and exact arguments; do not ask the operator to run `admin approve`. If `PENDING`, stop or use the typed alternative; never infer authority. Expiry/revocation and root binding are checked again when consuming a trusted request. The other explicit action types keep their individual approval flow. This is not durable isolated research execution and does not qualify the sandbox.
+
 ## Updated OneShot workflow (2.2.0-rc1)
 
 For the existing Windows installation, use a reviewed checkout on the preferred drive. For example, after draining active jobs and stopping the ACP worker and tunnel:
