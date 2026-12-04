@@ -71,7 +71,8 @@ def main():
                 print('APPROVED:',args.id)
             elif args.admin_action=='grant':
                 if args.root not in cfg.roots:raise ValueError('Unknown root alias')
-                if not 1<=args.minutes<=480:raise ValueError('minutes must be 1..480')
+                limit=43200 if args.scope in ('research-run','research-download') else 480
+                if not 1<=args.minutes<=limit:raise ValueError(f'minutes must be 1..{limit}')
                 print(f'Grant {args.scope}: root={args.root} path={cfg.roots[args.root]} duration={args.minutes} minutes')
                 _tty_confirm('Type AUTHORIZE to grant this time-limited scope: ')
                 gid=store.grant(args.scope,args.root,args.minutes*60)
