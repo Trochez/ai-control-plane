@@ -29,6 +29,11 @@ def main():
     ad.add_parser('pending')
     approve=ad.add_parser('approve');approve.add_argument('id')
     grant=ad.add_parser('grant');grant.add_argument('scope',choices=['write','research-run','research-download']);grant.add_argument('--root',required=True);grant.add_argument('--minutes',type=int,default=30)
+    trust=ad.add_parser('trust-commands')
+    trust.add_argument('--root',nargs='+',required=True)
+    trust.add_argument('--minutes',type=int,default=43200)
+    ad.add_parser('command-trust-status')
+    ad.add_parser('revoke-command-trust')
     ad.add_parser('revoke-grants')
     args=p.parse_args()
     try:
@@ -77,6 +82,24 @@ def main():
                 _tty_confirm('Type AUTHORIZE to grant this time-limited scope: ')
                 gid=store.grant(args.scope,args.root,args.minutes*60)
                 print('GRANT:',gid)
+            elif args.admin_action=='trust-commands':
+                if os.getuid()==0: raise PermissionError('Command trust is forbidden for root gateway')
+                if any(r not in cfg.roots for r in args.root): raise ValueError('Unknown root alias')
+                if not 1<=args.minutes<=43200: raise ValueError('minutes must be 1..43200')
+                roots={r:str(cfg.roots[r]) for r in args.root}
+                print('WARNING: arbitrary code execution with ALL gateway-user permissions. CWD is NOT a sandbox.')
+                print('Commands can read/change files outside these roots, access user credentials, network and launch persistent processes.')
+                print('Separate action approvals are not a security boundary against arbitrary code. Revocation cannot stop detached processes.')
+                print(json.dumps({'roots':roots,'minutes':args.minutes},indent=2))
+                if not sys.stdin.isatty(): raise PermissionError('Interactive local terminal required')
+                if input('Type TRUST_ARBITRARY_COMMANDS to accept these risks: ')!='TRUST_ARBITRARY_COMMANDS':
+                    raise PermissionError('Trust not authorized')
+                print(json.dumps(store.trust_commands(roots,args.minutes*60),indent=2))
+            elif args.admin_action=='command-trust-status':
+                print(json.dumps(store.command_trust_status({r:str(p) for r,p in cfg.roots.items()}),indent=2))
+            elif args.admin_action=='revoke-command-trust':
+                _tty_confirm('Type AUTHORIZE to revoke persistent command trust: ')
+                print('REVOKED:',store.revoke_command_trust())
             elif args.admin_action=='revoke-grants':
                 _tty_confirm('Type AUTHORIZE to revoke all gateway grants: ')
                 print('REVOKED:',store.revoke_grants())
