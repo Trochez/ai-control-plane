@@ -35,7 +35,7 @@ Grant only an alias already present in your existing configuration. Revocation t
 
 ChatGPT or any compatible MCP client → private Secure MCP Tunnel (optional for local clients) → Windows Python Bridge v2 → original WSL MCP gateway (24 tools) and durable local worker (six agent tools) → configured CLI → model/provider → authorized project. The client, executor and model are independent. The qualified route is Windows 10/11 with WSL2 Ubuntu, a Windows Pax CLI and a local or remote model provider. The base gateway supports Linux/Ubuntu and WSL2; see the base guides for Linux STDIO. Native macOS/Linux autonomous Bridge installation and non-Pax executors have not been qualified by this Windows runbook. Codex is optional. No inbound public port, AI Loop, Temporal, or NVIDIA-specific model is required. Cloud account, plan, workspace and tunnel permissions may constrain ChatGPT integration; local STDIO does not require an OpenAI tunnel key.
 
-Base source 1.0.1 reports runtime version 1.0.0. Autonomy 2.0.0-rc1 is a candidate, originally published at [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). A real Windows/WSL Pax read-only run on 2026-12-02 completed with exit 0, a fresh session and Unicode output after UTF-8 was enabled. This is not a clean-PC test of the new OneShot launcher, a production security certification, or qualification of all providers. The root allowlist and CLI workspace policy are not OS sandboxes: run only with least privilege and isolate the executor from sensitive files, production credentials and live trading. Never commit keys, private config, state or approvals.
+Base source 1.0.1 reports runtime version 1.0.0. Autonomy 2.0.0-rc1 was the previous candidate, originally published at [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). A real Windows/WSL Pax read-only run on 2026-12-02 completed with exit 0, a fresh session and Unicode output after UTF-8 was enabled. This is not a clean-PC test of the new OneShot launcher, a production security certification, or qualification of all providers. The root allowlist and CLI workspace policy are not OS sandboxes: run only with least privilege and isolate the executor from sensitive files, production credentials and live trading. Never commit keys, private config, state or approvals.
 
 ## 1. Fresh Windows prerequisites (once)
 
@@ -174,7 +174,7 @@ python "$Base\bridge.py" --config "$Base\config.json" doctor
 ```
 
 
-Expected: INSTALL_PASS on fresh installation, MCP_DISCOVERY_PASS: 30, and doctor showing version 2.0.0-rc1, default_adapter pax, test workspace. worker_alive may be false until startup. The bridge includes agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued in addition to the base tools. A successful discovery is not a live model test.
+Expected: INSTALL_PASS on fresh installation, MCP_DISCOVERY_PASS: 35, and doctor showing version 2.1.0-rc1, default_adapter pax, test workspace. worker_alive may be false until startup. The bridge includes agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued in addition to the base tools. A successful discovery is not a live model test.
 
 ## 4. OpenAI Secure MCP Tunnel setup (once; skip for local-only STDIO)
 
@@ -286,7 +286,7 @@ doctor must report worker_alive=true, expected workspace/default_adapter, and no
 
 ## 6. Connect ChatGPT and accept the system end-to-end
 
-Keep both consoles running. In an eligible ChatGPT workspace open Plugins, add a custom MCP server, choose Tunnel, select or paste the same tunnel ID, configure authentication as required, review permissions and create the plugin (e.g. ai-control-plane). Enable it in a regular chat. Refresh discovery or reconnect after changing the server. The expected combined discovery is 30 tools, although server_info itself reports only 24 for the forwarded base gateway.
+Keep both consoles running. In an eligible ChatGPT workspace open Plugins, add a custom MCP server, choose Tunnel, select or paste the same tunnel ID, configure authentication as required, review permissions and create the plugin (e.g. ai-control-plane). Enable it in a regular chat. Refresh discovery or reconnect after changing the server. The expected combined discovery on this branch is 35 tools, although server_info itself reports only 24 for the forwarded base gateway.
 
 First call server_info, agent_info, list_roots, agent_list_jobs, git_status(root=test) and file_metadata(root=test,path=AGENTS.md). Verify worker_alive, authorized/unblocked root and workspace, no incompatible jobs, and Git exit_code 0. If any fail, stop before submission. Ask the client to call agent_submit with a unique key and **omit session_id**:
 
