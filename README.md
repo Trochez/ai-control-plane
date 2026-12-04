@@ -5,16 +5,23 @@
 **Not a stable release.** The earlier 2.1.0 instructions below are historical. Drain jobs and stop the ACP worker and its tunnel (leave OmniRoute running). Use a reviewed checkout of the feature branch, regular PowerShell and the existing Ubuntu/acpmcp gateway installation.
 
 ```powershell
-$Repo = Join-Path $env:LOCALAPPDATA 'ACP-Research-Source'
+$ErrorActionPreference = 'Stop'
+$Root = 'D:\works\ai-control-plane'
+$Repo = Join-Path $Root '.acp-research-source'
 $Branch = 'feat/workspace-research-policy-v2'
+$BackupDir = 'D:\ACP-Research-Backups'
 if (!(Test-Path "$Repo\.git")) {
-    git clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+    git -c core.autocrlf=false clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
 } else {
-    git -C $Repo pull --ff-only origin $Branch
+    $Current = git -C $Repo branch --show-current
+    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
+    git -C $Repo -c core.autocrlf=false pull --ff-only origin $Branch
 }
 if ($LASTEXITCODE -ne 0) { throw 'Git failed' }
-& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1"
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir $BackupDir
 ```
+
+This keeps the update checkout and new Windows rollback backup on D:, without switching the existing working repository. Bash scripts are forced to LF by `.gitattributes` and the updater also normalizes existing CRLF files. The installed Windows runtime, tunnel profile and WSL distribution retain their existing locations; this is not a runtime or VHD migration. Keep the backup directory private and outside MCP-exposed roots. After a successful update, remove the old `%LOCALAPPDATA%\ACP-Research-Source` checkout only if it contains no local changes or unpublished commits. Never delete the active runtime, config, state or tunnel profile.
 
 The updater tests both layers and retains existing config and state. Each layer backs up its files; cross-layer rollback is not atomic. Require `COORDINATED_UPGRADE=PASS` and 44 discovered tools. Install sandbox prerequisites locally as WSL root if absent; do not change kernel security settings to force a pass:
 
