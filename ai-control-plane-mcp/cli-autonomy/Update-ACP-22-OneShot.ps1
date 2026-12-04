@@ -1,6 +1,6 @@
 # Operator-local coordinated update. PowerShell 5.1/7; does not stop active jobs.
 [CmdletBinding()]
-param([string]$Distro='Ubuntu')
+param([string]$Distro='Ubuntu', [string]$BackupDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'update-backups'))
 $ErrorActionPreference='Stop'
 $Base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Bridge=Join-Path $Base 'bridge.py'
@@ -11,12 +11,18 @@ $running=@(Get-CimInstance Win32_Process | Where-Object {
 })
 if ($running.Count -gt 0) { throw 'Drain jobs and stop ACP worker and tunnel first.' }
 $WslScript=Join-Path $PSScriptRoot 'Update-ACP-WSL.sh'
+# Older checkouts may contain CRLF despite the Git attributes; normalize before Bash.
+$ShellText=[IO.File]::ReadAllText($WslScript)
+$Normalized=$ShellText.Replace("`r`n","`n").Replace("`r","`n")
+if ($ShellText -cne $Normalized) {
+    [IO.File]::WriteAllText($WslScript,$Normalized,(New-Object System.Text.UTF8Encoding($false)))
+}
 $LinuxScript=(& wsl.exe -d $Distro -u root --exec wslpath -a $WslScript)
 if ($LASTEXITCODE -ne 0 -or -not $LinuxScript) { throw 'Cannot resolve WSL source path' }
 & wsl.exe -d $Distro -u root --exec bash $LinuxScript.Trim()
 if ($LASTEXITCODE -ne 0) { throw 'WSL gateway upgrade failed' }
 try {
-    & (Join-Path $PSScriptRoot 'Update-ACP-Research.ps1')
+    & (Join-Path $PSScriptRoot 'Update-ACP-Research.ps1') -BackupDir $BackupDir
     $probe=@(& python (Join-Path $Base 'probe.py') $Cfg)
     if ($LASTEXITCODE -ne 0 -or -not ($probe -match '^MCP_DISCOVERY_PASS:\s*44$')) { throw 'Expected exactly 44 MCP tools' }
     $probe
