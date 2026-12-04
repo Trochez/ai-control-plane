@@ -76,7 +76,7 @@ TOOL_DEFS = [
 ('audit_recent','Read recent security metadata from the audit journal',{'limit':INTEGER},[],True,False),
 ('write_file','Write one text file atomically (requires a time-limited local write grant and expected SHA)',{'root':STR,'path':STR,'content':STR,'expected_sha256':STR},['root','path','content','expected_sha256'],False,True),
 ('make_directory','Create a directory under an authorized root (local write grant required)',{'root':STR,'path':STR},['root','path'],False,False),
-('request_action','Create a pending action that an operator must approve in a LOCAL terminal',{'action':STR,'arguments':OBJ},['action','arguments'],False,False),
+('request_action','Create an exact action request. If APPROVED by existing local command trust, execute directly; otherwise require local approval. Prefer typed research tools.',{'action':STR,'arguments':OBJ},['action','arguments'],False,False),
 ('execute_action','Execute an EXACT, locally approved, single-use action; never approves anything itself',{'request_id':STR,'action':STR,'arguments':OBJ},['request_id','action','arguments'],False,True),
 ]
 
@@ -121,10 +121,11 @@ class Gateway:
             raise
 
     def server_info(self):
-        return {'name':'ai-control-plane-mcp','version':'1.1.0-rc1','protocols':['2025-11-25','2025-06-18'],
+        return {'name':'ai-control-plane-mcp','version':'1.1.0-rc2','protocols':['2025-11-25','2025-06-18'],
                 'instance':self.instance,'uptime_seconds':int(time.time()-self.started),
                 'roots':list(self.cfg.roots),'tools':len(TOOLS),'actions_requiring_local_approval':ACTIONS,
-                'security':'loopback-only HTTP; local approval; secret-file denies; path allowlists',
+                'security':'loopback-only HTTP; local approval by default; opt-in command trust is NOT isolated',
+                'command_trust':self.store.command_trust_status({k:str(v) for k,v in self.cfg.roots.items()}) if os.getuid()!=0 else {},
                 'ai_loop_configured':bool(self.cfg.ai_loop_start), 'ssh_hosts':list(self.cfg.ssh_hosts), 'workspace_agents':list(self.cfg.workspace_agents)}
 
     def list_roots(self):
@@ -500,11 +501,13 @@ class Gateway:
 
     def request_action(self,action:str,arguments:dict):
         self._validated(action,arguments)
-        return self.store.request(action,arguments)
+        path=str(self.cfg.roots[arguments['root']]) if action=='run_command' and os.getuid()!=0 else None
+        return self.store.request(action,arguments,trusted_root_path=path)
 
     def execute_action(self,request_id:str,action:str,arguments:dict):
         self._validated(action,arguments)
-        self.store.consume(request_id,action,arguments)
+        path=str(self.cfg.roots[arguments['root']]) if action=='run_command' and os.getuid()!=0 else None
+        self.store.consume(request_id,action,arguments,trusted_root_path=path)
         if action=='run_command':
             return self._subprocess(arguments['argv'],self.policy.path(arguments['root'],arguments['cwd']),arguments.get('timeout'))
         if action=='ssh_command':
