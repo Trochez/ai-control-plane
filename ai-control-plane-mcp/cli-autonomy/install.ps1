@@ -4,9 +4,16 @@ param(
  [ValidateSet('pax','codex')][string]$DefaultAdapter='pax',
  [ValidateRange(1,4)][int]$Workers=2,
  [ValidateRange(10,7200)][int]$TimeoutSeconds=1800,
+ [string]$TempDir = '',
  [switch]$EnableAutonomousAgents
 )
 $ErrorActionPreference='Stop'
+$env:PYTHONUTF8='1'
+$env:PYTHONIOENCODING='utf-8'
+if ($TempDir) {
+ New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
+ $env:TEMP=$TempDir; $env:TMP=$TempDir
+}
 if (-not $EnableAutonomousAgents) { throw 'Local operator must explicitly enable agent jobs after reviewing README.md.' }
 $Py=(Get-Command python.exe).Source
 $Wsl="$env:SystemRoot\System32\wsl.exe"
@@ -35,7 +42,7 @@ if($LASTEXITCODE -ne 0){throw 'Legacy MCP selfcheck failed'}
 Push-Location $PSScriptRoot
 try{& $Py -m unittest -v test_bridge test_research_policy; if($LASTEXITCODE -ne 0){throw 'Tests failed'}}finally{Pop-Location}
 New-Item -ItemType Directory -Force -Path $Base | Out-Null
-foreach($f in @('bridge.py','research_policy.py','test_bridge.py','test_research_policy.py','README.md','start-worker.ps1','start-tunnel.ps1','probe.py')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $Base -Force}
+foreach($f in @('bridge.py','research_policy.py','test_bridge.py','test_research_policy.py','README.md','start-worker.ps1','start-tunnel.ps1','probe.py','Start-ACP-OneShot.ps1')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $Base -Force}
 $Roots=@{};$Roots[$Alias]=$Root
 @{enabled=$true;workers=$Workers;timeout_seconds=$TimeoutSeconds;state_dir=(Join-Path $Base 'state');workspaces=$Roots;adapters=$Adapters;default_adapter=$DefaultAdapter;legacy_argv=@($Wsl,'-d','Ubuntu','-u','acpmcp','--exec','/opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp','serve','stdio')} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $Cfg -Encoding UTF8
 & $Py (Join-Path $Base 'probe.py') $Cfg
