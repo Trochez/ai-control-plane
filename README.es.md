@@ -214,11 +214,16 @@ Esperado: doctor pass (Codex SKIP es aceptable). Comprueba que el perfil use bri
 
 Inicia el proveedor si es local, por ejemplo Omniroute. Este repositorio no instala ni arranca dicho proveedor. Usa PowerShell normal desde cualquier ruta. El primer comando utiliza el workspace test inicial; el segundo ilustra un proyecto registrado previamente y comprobación TCP opcional. Escoge uno.
 
+**Comando diario recomendado (Windows 10/11 + WSL2, tras completar la instalación y configuración):**
+
 ```powershell
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test
-# For a registered project using local Omniroute on port 20128:
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading -ProviderPort 20128
+# Proyecto de prueba, con cualquier proveedor configurado en el CLI:
+$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test
+# Ejemplo: proyecto registrado bot_trading y Omniroute local en el puerto 20128:
+$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading -ProviderPort 20128
 ```
+
+En cualquier PC Windows compatible, sustituye `bot_trading` por el alias registrado durante la instalación; usa el puerto real del proveedor local u omite `-ProviderPort` para otros proveedores. No requiere abrir Pax manualmente ni fijar un modelo. Comprueba que la clave del túnel esté cargada y el ejecutable tunnel-client esté en PATH. La ejecución mediante `agent_submit` es autónoma si la política local está habilitada; los permisos nativos del CLI siguen aplicándose. No existe un parámetro `-AutoApprove` o `-Yolo` en el launcher y las operaciones legacy conservan su autorización local. No se garantiza aprobación universal ni compatibilidad nativa con macOS/Linux.
 
 
 El lanzador utiliza los scripts instalados, activa UTF-8 y comprueba rutas, ejecutable del adaptador, presencia de clave, doctor y TCP opcional. Abre consolas independientes para worker y túnel solo cuando no estén activos. Mantenlas abiertas. No detiene procesos existentes ni edita políticas, y no puede verificar el perfil de un túnel existente ni el entorno de un worker ya iniciado. LOCAL_READY=PASS solo certifica comprobaciones locales; REMOTE_ACCEPTANCE=PENDING es intencional. Ante fallo revisa la consola correspondiente. Si PowerShell bloquea un script descargado, verifica su origen y sigue la política aprobada de tu organización sin desactivar controles.
