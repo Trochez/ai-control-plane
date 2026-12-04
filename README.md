@@ -1,5 +1,26 @@
 # AI Control Plane — MCP Bridge and autonomous CLI agents
 
+## Updated OneShot workflow (2.2.0-rc1)
+
+For the existing Windows installation, use a reviewed checkout on the preferred drive. For example, after draining active jobs and stopping the ACP worker and tunnel:
+
+```powershell
+$Repo = 'D:\works\ai-control-plane\.acp-research-source'
+git -C $Repo pull --ff-only origin feat/workspace-research-policy-v2
+if ($LASTEXITCODE -ne 0) { throw 'Git update failed' }
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir 'D:\ACP-Research-Backups' -TempDir 'D:\ACP-Temp'
+```
+
+If WSL already upgraded successfully and only Windows failed, use the same command with `-ResumeWindowsOnly`. Windows preflight runs before changing WSL, and the Windows updater rolls back its files if the expected 44-tool probe fails. Use a private backup directory outside exposed roots. The existing runtime, WSL VHD and tunnel profile are not migrated.
+
+For an existing or fresh installation, the installer now deploys the launcher alongside the runtime. Start it after upgrade:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research -TempDir 'D:\ACP-Temp' -RequireResearchGrant
+```
+
+`-RequireResearchGrant` checks the selected Windows workspace's existing grant; omit it for read-only legacy startup. It does not grant permissions or verify WSL sandbox authorization. The launcher requires 44 tools by default; `-ExpectedTools 39` or `42` is explicit partial-version compatibility only, not full acceptance. The fresh Windows installer also accepts `-TempDir`. Never infer remote connectivity or sandbox qualification from `LOCAL_READY=PASS` alone. See the local qualification steps below. The path policy rejects Windows rooted/drive-relative/UNC paths and reserved devices; native Windows CI now runs alongside Linux CI.
+
 ## 2.2.0-rc1 coordinated candidate — local qualification required
 
 **Not a stable release.** The earlier 2.1.0 instructions below are historical. Drain jobs and stop the ACP worker and its tunnel (leave OmniRoute running). Use a reviewed checkout of the feature branch, regular PowerShell and the existing Ubuntu/acpmcp gateway installation.
