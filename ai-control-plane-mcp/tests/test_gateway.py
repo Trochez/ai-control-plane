@@ -120,6 +120,59 @@ max_read_bytes = 10000
         self.assertFalse(result['isError']);self.assertIn('okay',result['structuredContent']['stdout'])
         self.assertTrue(self.tool('execute_action',cmd)['isError'])
 
+    def test_local_command_trust_exact_and_one_use(self):
+        args={'root':'workspace','cwd':'.','argv':['echo','fixture']}
+        with patch('acp_mcp.tools.os.getuid',return_value=1001):
+            before=self.gateway.request_action('run_command',args)
+            self.assertEqual(before['state'],'PENDING')
+            self.gateway.store.trust_commands({'workspace':str(self.root)},3600)
+            r=self.gateway.request_action('run_command',args)
+            self.assertEqual(r['state'],'APPROVED')
+            self.assertEqual(r['authorization'],'persistent_local_command_trust')
+            self.assertNotIn('approve_locally',r)
+            self.assertFalse(r['isolated'])
+            with self.assertRaises(PermissionError):
+                self.gateway.execute_action(r['request_id'],'run_command',{**args,'argv':['echo','changed']})
+            self.assertIn('fixture',self.gateway.execute_action(r['request_id'],'run_command',args)['stdout'])
+            with self.assertRaises(PermissionError):
+                self.gateway.execute_action(r['request_id'],'run_command',args)
+            with self.assertRaises(PermissionError):
+                self.gateway.execute_action(before['request_id'],'run_command',args)
+            target=self.root/'fixture.txt';target.write_text('fixture')
+            delete=self.gateway.request_action('delete_file',{'root':'workspace','path':'fixture.txt','sha256':hashlib.sha256(b'fixture').hexdigest()})
+            self.assertEqual(delete['state'],'PENDING')
+            self.assertTrue(target.exists())
+            self.assertTrue(self.gateway.server_info()['command_trust']['workspace']['active'])
+
+    def test_command_trust_revocation_and_root_binding(self):
+        args={'root':'workspace','cwd':'.','argv':['echo','fixture']}
+        with patch('acp_mcp.tools.os.getuid',return_value=1001):
+            self.gateway.store.trust_commands({'workspace':str(self.root)},3600)
+            r=self.gateway.request_action('run_command',args)
+            self.gateway.store.revoke_command_trust()
+            with self.assertRaises(PermissionError):
+                self.gateway.execute_action(r['request_id'],'run_command',args)
+            self.assertEqual(self.gateway.request_action('run_command',args)['state'],'PENDING')
+            self.gateway.store.trust_commands({'workspace':str(self.base/'different')},3600)
+            self.assertEqual(self.gateway.request_action('run_command',args)['state'],'PENDING')
+            self.gateway.store.trust_commands({'workspace':str(self.root)},3600)
+            r=self.gateway.request_action('run_command',args)
+            with self.gateway.store.connection() as db:
+                db.execute('UPDATE command_trust SET expires_at=0')
+            with self.assertRaises(PermissionError):
+                self.gateway.execute_action(r['request_id'],'run_command',args)
+        with patch('acp_mcp.tools.os.getuid',return_value=0):
+            self.gateway.store.trust_commands({'workspace':str(self.root)},3600)
+            self.assertEqual(self.gateway.request_action('run_command',args)['state'],'PENDING')
+
+    def test_command_trust_requires_interactive_local_terminal(self):
+        completed=subprocess.run([sys.executable,'-m','acp_mcp','--config',str(self.config),
+                    'admin','trust-commands','--root','workspace','--minutes','60'],
+                    cwd=Path(__file__).resolve().parents[1],input='TRUST_ARBITRARY_COMMANDS\n',
+                    text=True,capture_output=True,timeout=7)
+        self.assertEqual(completed.returncode,2)
+        self.assertEqual(self.gateway.store.command_trust_status({'workspace':str(self.root)}),{})
+
     def test_delete_exact_sha_requires_approval(self):
         f=self.root/'delete.txt';f.write_text('remove')
         args={'root':'workspace','path':'delete.txt','sha256':hashlib.sha256(b'remove').hexdigest()}
