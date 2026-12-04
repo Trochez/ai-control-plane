@@ -14,6 +14,7 @@ import secrets
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -54,6 +55,9 @@ TOOL_DEFS = [
 ('read_file','Read UTF-8 text in an allowed root, with secret-file protection and size limits',{'root':STR,'path':STR},['root','path'],True,False),
 ('file_metadata','Metadata and SHA256 for a file in an allowed root',{'root':STR,'path':STR},['root','path'],True,False),
 ('search_text','Search for a literal text fragment across allowed files, bounded to limit and byte budget',{'root':STR,'query':STR,'path':STR,'limit':INTEGER},['root','query'],True,False),
+('research_wsl_log_tail','Read bounded redacted log tail under an existing WSL read-authorized root; use instead of run_command. No arbitrary command.',{'root':STR,'path':STR,'max_bytes':INTEGER},['root','path'],True,False),
+('research_wsl_checkpoint','Read checkpoint slot count and manifest existence under an existing WSL read-authorized root; no shell.',{'root':STR,'path':STR},['root','path'],True,False),
+('research_wsl_resources','Read WSL CPU, load and disk capacity for an existing authorized root; no shell.',{'root':STR},['root'],True,False),
 ('system_snapshot','Read OS/platform, CPU, memory and disk utilization metadata',{},[],True,False),
 ('process_list','List process metadata (never process environment or command-line secrets)',{'limit':INTEGER},[],True,False),
 ('git_status','Read Git status in an allowed repository',{'root':STR,'path':STR},['root'],True,False),
@@ -115,7 +119,7 @@ class Gateway:
             raise
 
     def server_info(self):
-        return {'name':'ai-control-plane-mcp','version':'1.0.0','protocols':['2025-11-25','2025-06-18'],
+        return {'name':'ai-control-plane-mcp','version':'1.1.0-rc1','protocols':['2025-11-25','2025-06-18'],
                 'instance':self.instance,'uptime_seconds':int(time.time()-self.started),
                 'roots':list(self.cfg.roots),'tools':len(TOOLS),'actions_requiring_local_approval':ACTIONS,
                 'security':'loopback-only HTTP; local approval; secret-file denies; path allowlists',
@@ -184,6 +188,73 @@ class Gateway:
             self.policy.path(root,str(path.relative_to(self.cfg.roots[root])))
             return True
         except (ValueError,Denied):return False
+
+    def _research_fd(self, root, relative, directory=False):
+        # Linux directory-descriptor traversal: never follow links, including during races.
+        self.policy.path(root,relative)
+        if not isinstance(relative,str) or chr(92) in relative or chr(0) in relative:
+            raise Denied("Invalid relative path")
+        parts=Path(relative).parts
+        if any(p in ('..','.') or ':' in p for p in parts):
+            raise Denied("Invalid path component")
+        if not parts and not directory: raise Denied("File required")
+        fd=os.open(self.cfg.roots[root],os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            for i,part in enumerate(parts):
+                self.policy.check_name(part)
+                flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+                if i<len(parts)-1 or directory: flags|=os.O_DIRECTORY
+                child=os.open(part,flags,dir_fd=fd)
+                os.close(fd);fd=child
+            st=os.fstat(fd)
+            if directory and not stat.S_ISDIR(st.st_mode): raise Denied("Directory required")
+            if not directory and (not stat.S_ISREG(st.st_mode) or st.st_nlink!=1): raise Denied("Regular unlinked file required")
+            return fd
+        except BaseException:
+            os.close(fd);raise
+
+    def research_wsl_log_tail(self,root:str,path:str,max_bytes:int=12000):
+        if type(max_bytes) is not int or not 1<=max_bytes<=65536: raise ValueError("Invalid byte limit")
+        if Path(path).suffix.lower() not in ('.log','.txt','.out','.err'): raise Denied("Log extension required")
+        fd=self._research_fd(root,path)
+        with os.fdopen(fd,'rb') as f:
+            size=os.fstat(f.fileno()).st_size
+            f.seek(max(0,size-max_bytes))
+            data=f.read(max_bytes)
+        return {'root':root,'path':path,'size':size,'tail':size_limited(data,max_bytes),'truncated':size>max_bytes}
+
+    def research_wsl_checkpoint(self,root:str,path:str):
+        try: fd=self._research_fd(root,path,True)
+        except FileNotFoundError: return {'exists':False}
+        count=0; truncated=False
+        try:
+            try:
+                slots=os.open('slots',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            except FileNotFoundError: slots=None
+            if slots is not None:
+                try:
+                    with os.scandir(slots) as entries:
+                        for i,e in enumerate(entries):
+                            if i>=10000: truncated=True;break
+                            if e.name.endswith('.json') and e.is_file(follow_symlinks=False) and e.stat(follow_symlinks=False).st_nlink==1:
+                                try: self.policy.check_name(e.name)
+                                except Denied: continue
+                                count+=1
+                finally: os.close(slots)
+            try:
+                st=os.stat('manifest.json',dir_fd=fd,follow_symlinks=False)
+                manifest=stat.S_ISREG(st.st_mode) and st.st_nlink==1
+            except FileNotFoundError: manifest=False
+            return {'root':root,'path':path,'exists':True,'slots':count,'truncated':truncated,'manifest_exists':manifest}
+        finally: os.close(fd)
+
+    def research_wsl_resources(self,root:str):
+        fd=self._research_fd(root,'.',True)
+        try:
+            disk=os.fstatvfs(fd)
+            return {'root':root,'scope':'WSL gateway host','logical_cpus':os.cpu_count(),
+                    'load':list(os.getloadavg()),'disk':{'total':disk.f_blocks*disk.f_frsize,'free':disk.f_bavail*disk.f_frsize,'used':(disk.f_blocks-disk.f_bfree)*disk.f_frsize}}
+        finally: os.close(fd)
 
     def system_snapshot(self):
         disk=shutil.disk_usage(Path.home())
