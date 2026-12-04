@@ -1,5 +1,24 @@
 # AI Control Plane — MCP Bridge y agentes CLI autónomos
 
+## Confianza opcional en comandos locales sin aislamiento (gateway 1.1.0-rc2)
+
+**Peligro: no es un sandbox.** Desactivado por defecto. El operador local puede autorizar cualquier argv de `run_command` para las raíces seleccionadas durante un máximo de 30 días. La raíz limita el directorio inicial, no los archivos, credenciales, red o procesos alcanzables con los permisos del usuario del gateway. Las aprobaciones separadas no son una frontera de seguridad en este modo. No activar si la cuenta tiene credenciales de producción o trading. Revocar bloquea ejecuciones futuras, no detiene procesos independientes existentes. Las solicitudes pendientes anteriores no se autorizan retroactivamente.
+
+Tras la actualización coordinada completa y CI aprobada, ejecuta interactivamente (una sola confirmación para las raíces listadas):
+
+```powershell
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin trust-commands --root ai_control_plane p3r_research --minutes 43200
+```
+
+Escribe `TRUST_ARBITRARY_COMMANDS` solo después de aceptar los riesgos. Consulta/revoca localmente:
+
+```powershell
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin command-trust-status
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin revoke-command-trust
+```
+
+Director: prioriza las operaciones tipadas `research_wsl_*`. Cuando `request_action` devuelva `state=APPROVED` y `authorization=persistent_local_command_trust`, llama a `execute_action` con el mismo ID y argumentos exactos; no pidas `admin approve`. Si devuelve `PENDING`, detente o usa la alternativa tipada; nunca infieras autoridad. La caducidad, revocación y ruta de la raíz se verifican nuevamente al consumir la solicitud. Los demás tipos explícitos de acción mantienen su flujo de aprobación individual. Esto no equivale a ejecución durable aislada ni cualifica el sandbox.
+
 ## Flujo OneShot actualizado (2.2.0-rc1)
 
 Para la instalación Windows existente, utiliza un checkout revisado en el disco elegido. Por ejemplo, después de finalizar los trabajos activos y detener el worker y túnel ACP:
