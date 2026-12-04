@@ -1,6 +1,6 @@
 """Persistent local-only research grants; no arbitrary command execution."""
 import hashlib, json, os, re, tempfile, time, shutil, stat
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 OPERATIONS = frozenset(("read","write","python-test","train-offline","binance-history","process-own"))
 PROTECTED = frozenset((".git",".env",".ssh",".aws",".kube",".azure","credentials","config.json","id_rsa","id_ed25519"))
@@ -46,10 +46,13 @@ def check(config, workspace, operation, relative=None):
     if relative is None: return p
     if not isinstance(relative,str) or not relative or len(relative)>4096 or chr(92) in relative or chr(0) in relative:
         raise PermissionError("Invalid path")
+    # Windows considers a drive-relative or rooted path (e.g. /etc/passwd)
+    # non-absolute in some cases, yet joining it can escape the workspace.
+    # Reject both POSIX and Windows anchors regardless of the running OS.
     part=Path(relative)
-    if part.is_absolute() or any(v in (".","..") or v.lower() in PROTECTED for v in part.parts):
+    if relative.startswith("/") or PureWindowsPath(relative).anchor or part.anchor or any(v in (".","..") or v.lower() in PROTECTED for v in relative.split("/")):
         raise PermissionError("Protected or absolute path")
-    if any(":" in v or v.endswith((" ", ".")) for v in part.parts):
+    if any(":" in v or v.endswith((" ", ".")) or PureWindowsPath(v).is_reserved() for v in part.parts):
         raise PermissionError("Ambiguous path component")
     current=root
     for component in part.parts:
@@ -62,10 +65,13 @@ def check(config, workspace, operation, relative=None):
                 raise PermissionError("Reparse points denied")
             if stat.S_ISREG(st.st_mode) and st.st_nlink!=1:
                 raise PermissionError("Hard-linked files denied")
-    resolved=(root/part).resolve()
+    try:
+        resolved=(root/part).resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise PermissionError("Invalid resolved path") from exc
+    if root not in resolved.parents: raise PermissionError("Outside root")
     if any(v.lower() in PROTECTED or v.lower().startswith(".env.") for v in resolved.relative_to(root).parts):
         raise PermissionError("Protected path")
-    if root not in resolved.parents: raise PermissionError("Outside root")
     return resolved
 
 def grants(config):
