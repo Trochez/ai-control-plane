@@ -33,6 +33,14 @@ wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp adm
 & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research
 ```
 
+Tras cualificar y conceder los permisos locales, ejecuta la aceptación sintética real antes del reinicio y nuevamente después (la segunda ejecución verifica el archivo ya existente en vez de descargarlo de nuevo):
+
+```powershell
+wsl -d Ubuntu -u acpmcp --cd /opt/acp-mcp/ai-control-plane-mcp --exec /opt/acp-mcp/ai-control-plane-mcp/.venv/bin/python -m acp_mcp.research_acceptance --root p3r_research --live-download
+```
+
+Exige `LOCAL_FIXTURE_ACCEPTANCE=PASS`, diez rondas aprobadas y cero solicitudes legacy nuevas. Es una prueba de protocolo local, no una prueba remota ChatGPT/Pax.
+
 Ejecuta la cualificación desde terminal interactiva; el módulo puede requerir cambiar primero el directorio de trabajo al gateway instalado (ver PYTHONPATH del wrapper). Escribe AUTHORIZE localmente cuando se solicite. Si falla la cualificación, detente: no debilites el sandbox. Comprueba `research_wsl_offline_run` con perfiles `acp-isolation-fixture` y `acp-training-fixture`. Las descargas requieren SHA256 publicado y quedan en estado privado; no hay trading real ni extracción automática. Para monitorizar rutas fuera de las raíces WSL configuradas, añade únicamente el directorio específico a [roots] del TOML local, nunca el home completo. Prioriza herramientas tipadas frente a aprobaciones legacy. La ejecución larga durable, exportación de modelos grandes, reinicio integrado y aceptación de carga real todavía no están cualificados; la fixture no certifica producción.
 
 ## Permisos persistentes de investigación — rama experimental 2.1.0-rc1
