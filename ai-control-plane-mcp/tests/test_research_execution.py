@@ -27,6 +27,8 @@ class TestResearchExecution(unittest.TestCase):
                 'script':'test.py','sha256':hashlib.sha256(b'print(42)').hexdigest(),'timeout':5,'qualified':False}
         self.registry=state/'offline-profiles.json'
         self.save()
+        trust=patch('acp_mcp.research_exec.trusted_rootfs',return_value=True)
+        trust.start();self.addCleanup(trust.stop)
     def save(self):
         self.registry.write_text(json.dumps({'test':self.p}))
         self.registry.chmod(0o600)
