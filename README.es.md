@@ -7,13 +7,34 @@ La implementación está en [feat/workspace-research-policy-v2](https://github.c
 Actualización oneshot desde un checkout revisado de esta rama, en PowerShell **sin privilegios de administrador**, después de detener explícitamente el bridge y el worker ACP:
 
 ```powershell
-$Repo = Join-Path $HOME 'src\acp-source'
-git -C $Repo fetch origin feat/workspace-research-policy-v2
-git -C $Repo switch feat/workspace-research-policy-v2
-& (Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1')
+$ErrorActionPreference = 'Stop'
+$Repo = Join-Path $env:LOCALAPPDATA 'ACP-Research-Source'
+$Branch = 'feat/workspace-research-policy-v2'
+if (-not (Test-Path -LiteralPath "$Repo\.git")) {
+    git clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+    if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+} else {
+    $Current = git -C $Repo branch --show-current
+    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
+    git -C $Repo pull --ff-only origin $Branch
+    if ($LASTEXITCODE -ne 0) { throw 'Update failed' }
+}
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+$Installer = Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1'
+if (-not (Test-Path -LiteralPath $Installer -PathType Leaf)) { throw 'Installer not found' }
+& $Installer
 ```
 
 El actualizador ejecuta pruebas, respalda archivos previos y `config.json`, y no sobrescribe Pax, OmniRoute, claves, modelo, aliases, ni perfil del túnel. Reinicia los componentes ACP con tu método habitual y verifica `agent_info` y `research_grants`.
+
+El directorio fuente se clona automáticamente si no existe; no se presupone un checkout en `$HOME/src/acp-source`. Antes de actualizar, detén únicamente el worker y túnel/bridge ACP tras confirmar que no hay trabajos activos. Mantén el proveedor en ejecución. Si la actualización termina correctamente, inicia la instalación existente con:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading
+```
+
+**Verificado el 4 de diciembre de 2026:** el operador informó `UTF8=PASS`, Pax 0.77.0, `WORKER=PASS`, `TUNNEL_PROCESS=PASS` y `LOCAL_READY=PASS`; las llamadas MCP remotas `server_info`, `agent_info`, `list_roots` y `agent_list_jobs` se comprobaron independientemente con éxito. El bridge 2.1.0-rc1 informó worker activo, Pax por defecto, ningún workspace bloqueado y todos los permisos de investigación inactivos. El gateway base conserva versión 1.0.0 y 24 herramientas; el bridge agrega 11 (35 esperadas). Se omitió TCP del proveedor; en esta comprobación no se verificó independientemente el descubrimiento remoto de las cinco herramientas nuevas, inferencia Pax con sesión nueva ni aislamiento real. El arranque no activa permisos automáticamente. `TUNNEL_PROCESS=PASS` por sí solo no demuestra conectividad remota; las RPC remotas exitosas sí.
 
 La activación y revocación se ejecutan **solo localmente**, una vez por alcance/duración:
 
