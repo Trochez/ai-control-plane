@@ -13,11 +13,12 @@ try:
     rpc({"jsonrpc":"2.0","method":"notifications/initialized"})
     r=rpc({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}})
     names={t["name"] for t in r["result"]["tools"]}
-    assert {"agent_submit","agent_info","server_info","request_action","execute_action","research_grants","research_read","research_write","research_binance_spec","research_process_self"}<=names and len(names)==35,names
+    assert {"agent_submit","agent_info","server_info","request_action","execute_action","research_grants","research_read","research_write","research_binance_spec","research_process_self","research_monitor","research_log_tail","research_checkpoint_status","research_capabilities"}<=names and len(names) in (39,42),names
     r=rpc({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"agent_info","arguments":{}}})
     assert not r["result"].get("isError"),r
     r=rpc({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"research_grants","arguments":{}}})
     assert not r["result"].get("isError"),r
+    if len(names)==42: assert {"research_wsl_log_tail","research_wsl_checkpoint","research_wsl_resources"}<=names
     print("MCP_DISCOVERY_PASS:",len(names))
 finally:
     p.stdin.close()
