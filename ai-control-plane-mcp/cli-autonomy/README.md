@@ -1,5 +1,16 @@
 # CLI-independent agent autonomy bridge 2.0.0-rc1
 
+## Experimental research grants 2.1.0-rc1 / Permisos de investigación experimentales
+
+The feature branch implements local-only persistent, bounded (1–720 h), revocable workspace-specific grants for five new RPC methods: `research_grants` (status), `research_read` (UTF-8 file, 1 MiB limit), `research_write` (SHA256 compare-and-swap or CREATE, 1 MiB limit), `research_binance_spec` (static Binance Data Vision HTTPS URL validation **without downloading**), and `research_process_self` (bridge PID only). Permission state lives in `state_dir/research-policies/<workspace>.json` outside workspaces; the client cannot grant itself permission. Default is deny and expiration/revocation is checked on each call. Forbidden path components include .git, .env, .ssh, .aws and credentials.
+
+**Security boundary:** No OS sandbox has been qualified here. Arbitrary Pax subprocesses still run with worker OS privileges and therefore the new research grants **must not be interpreted as limitations on Pax execution**. `train-offline` and `python-test` are recognized policy names but their executor fails closed; the download method only validates URL intent and cannot fetch any bytes. Legacy approvals remain unchanged. OS-specific sandboxing (distinct unprivileged account, access control to grant store and other roots, process isolation, network egress blocking with single-host exception for historical downloader, redirect rejection, and resource quotas) is mandatory before enabling actual execution or downloads. Avoid production secrets, live exchange API credentials, trading operations and administrative capabilities in the worker account.
+
+**Actualización:** run `Update-ACP-Research.ps1` from this directory on an installed Windows bridge, with the worker stopped; it runs `test_bridge`, `test_research_policy` and compilation before updating, saves backup, retains config, credentials, provider and tunnel settings, and does not restart any service automatically. Activate/revoke a workspace with the interactive local `bridge.py --config ... grant-research --workspace alias --operations read write --hours 24` / `revoke-research --workspace alias` commands. Never put grant activation behind an MCP tool. After restart perform full live acceptance; unit tests are not evidence of end-to-end operation.
+
+**Acceptance blockers:** real restricted Python execution, real restricted Binance download, policy isolation against same-user Pax, local Windows restart persistence and live MCP/Pax Bot_trading acceptance all remain unverified/unimplemented. Do not claim zero manual approvals for legacy commands.
+
+
 Candidate extension of the original ACP MCP. The MCP client and the CLI executor are independent. Any stdio MCP client may connect; the worker uses local command templates, not a hardcoded model or provider. The original 24 tools and all their approval checks are forwarded unchanged. Six additional tools use a separate, explicitly enabled local workspace policy: agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued. A one-time local activation is required. No remote call can change the policy or auto-approve a legacy command.
 
 ## Windows installation / Instalación Windows
