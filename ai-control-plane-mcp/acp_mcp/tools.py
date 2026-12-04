@@ -57,6 +57,8 @@ TOOL_DEFS = [
 ('search_text','Search for a literal text fragment across allowed files, bounded to limit and byte budget',{'root':STR,'query':STR,'path':STR,'limit':INTEGER},['root','query'],True,False),
 ('research_wsl_log_tail','Read bounded redacted log tail under an existing WSL read-authorized root; use instead of run_command. No arbitrary command.',{'root':STR,'path':STR,'max_bytes':INTEGER},['root','path'],True,False),
 ('research_wsl_checkpoint','Read checkpoint slot count and manifest existence under an existing WSL read-authorized root; no shell.',{'root':STR,'path':STR},['root','path'],True,False),
+('research_wsl_offline_run','Run a locally registered and qualified fixed offline Python profile under a scoped WSL grant. No caller commands, host mounts or network.',{'root':STR,'profile':STR},['root','profile'],False,False),
+('research_wsl_download','Download a public historical Binance ZIP with published SHA256 under an explicit scoped WSL grant. No credentials, redirects or extraction.',{'root':STR,'path':STR,'sha256':STR},['root','path','sha256'],False,False),
 ('research_wsl_resources','Read WSL CPU, load and disk capacity for an existing authorized root; no shell.',{'root':STR},['root'],True,False),
 ('system_snapshot','Read OS/platform, CPU, memory and disk utilization metadata',{},[],True,False),
 ('process_list','List process metadata (never process environment or command-line secrets)',{'limit':INTEGER},[],True,False),
@@ -83,7 +85,7 @@ for name, description, props, required, readonly, destructive in TOOL_DEFS:
     TOOLS.append({'name':name,'title':name.replace('_',' ').title(),'description':description,
                   'inputSchema':schema(props,required),
                   'annotations':{'readOnlyHint':readonly,'destructiveHint':destructive,
-                                 'idempotentHint':readonly,'openWorldHint':name in ('service_get','execute_action','workspace_agent_status')}})
+                                 'idempotentHint':readonly,'openWorldHint':name in ('service_get','execute_action','workspace_agent_status','research_wsl_download')}})
 
 ACTIONS = ('run_command','ssh_command','start_plan','run_preflight','cancel_job','delete_file','docker_action','workspace_agent_trigger')
 
@@ -247,6 +249,17 @@ class Gateway:
             except FileNotFoundError: manifest=False
             return {'root':root,'path':path,'exists':True,'slots':count,'truncated':truncated,'manifest_exists':manifest}
         finally: os.close(fd)
+
+    def research_wsl_offline_run(self,root:str,profile:str):
+        from .research_exec import run
+        result=run(self.cfg,self.store,root,profile)
+        result['stdout']=size_limited(result['stdout'].encode('utf-8'),self.cfg.max_tool_output)
+        result['stderr']=size_limited(result['stderr'].encode('utf-8'),self.cfg.max_tool_output)
+        return result
+
+    def research_wsl_download(self,root:str,path:str,sha256:str):
+        from .research_download import download
+        return download(self.cfg,self.store,root,path,sha256)
 
     def research_wsl_resources(self,root:str):
         fd=self._research_fd(root,'.',True)
