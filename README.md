@@ -7,13 +7,34 @@ The [research policy implementation](ai-control-plane-mcp/cli-autonomy/research_
 Windows existing-installation upgrade, from a reviewed local checkout of this branch, in a **regular non-administrator PowerShell**, after intentionally stopping the ACP bridge and worker (not the provider):
 
 ```powershell
-$Repo = Join-Path $HOME 'src\acp-source'
-git -C $Repo fetch origin feat/workspace-research-policy-v2
-git -C $Repo switch feat/workspace-research-policy-v2
-& (Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1')
+$ErrorActionPreference = 'Stop'
+$Repo = Join-Path $env:LOCALAPPDATA 'ACP-Research-Source'
+$Branch = 'feat/workspace-research-policy-v2'
+if (-not (Test-Path -LiteralPath "$Repo\.git")) {
+    git clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+    if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+} else {
+    $Current = git -C $Repo branch --show-current
+    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
+    git -C $Repo pull --ff-only origin $Branch
+    if ($LASTEXITCODE -ne 0) { throw 'Update failed' }
+}
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+$Installer = Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1'
+if (-not (Test-Path -LiteralPath $Installer -PathType Leaf)) { throw 'Installer not found' }
+& $Installer
 ```
 
 The updater runs unit tests and compile checks before touching the installed program, backs up replaced files and `config.json`, and preserves configured Pax, OmniRoute, provider model, credentials, workspace aliases and existing `pax-nvidia` tunnel YAML. Restart the existing worker and tunnel using your normal launch sequence, then verify `agent_info` and `research_grants`. Remote verification is required after restart.
+
+The source directory is created automatically by Git when absent; no pre-existing `$HOME/src/acp-source` checkout is required. Stop only the existing ACP worker and tunnel/bridge before updating, after confirming no jobs are running. Keep the provider running. If the installer succeeds, start the existing installation with:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading
+```
+
+**Verified on 2026-12-04:** operator reported `UTF8=PASS`, Pax 0.77.0, `WORKER=PASS`, `TUNNEL_PROCESS=PASS`, `LOCAL_READY=PASS`; remote MCP calls `server_info`, `agent_info`, `list_roots`, and `agent_list_jobs` independently succeeded. Bridge 2.1.0-rc1 reported a live worker, Pax default adapter, no blocked workspaces and all research grants inactive. Base gateway still reports version 1.0.0 and 24 tools; bridge adds 11 tools (35 expected). Provider TCP was skipped; remote discovery of all five new tools, a fresh-session Pax inference test, and real sandbox qualification were not independently verified in this check. Startup does not activate grants automatically. `TUNNEL_PROCESS=PASS` alone is not proof of remote connectivity; successful remote RPCs are.
 
 A local console on that Windows machine must explicitly authorize each workspace grant (once per chosen scope and duration):
 
