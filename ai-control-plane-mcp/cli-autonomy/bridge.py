@@ -1,8 +1,9 @@
 """CLI-independent ACP job queue and stdio proxy. Python 3.11+, stdlib."""
 import argparse, concurrent.futures, contextlib, hashlib, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
+import research_policy
 
-VERSION = "2.0.0-rc1"
+VERSION = "2.1.0-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -107,7 +108,7 @@ class Queue:
             h=d.execute("SELECT value FROM meta WHERE key='heartbeat'").fetchone()
             blocked=[r[0] for r in d.execute("SELECT DISTINCT workspace FROM jobs WHERE status IN ('INTERRUPTED','TIMED_OUT') AND id NOT IN (SELECT job FROM recovery)")]
         age=time.time()-float(h[0]) if h else None
-        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":self.c["default_adapter"],"worker_alive":age is not None and 0<=age<15,"blocked_workspaces":blocked,"workers":self.c["workers"],"legacy_approvals":"unchanged","model_selection":"CLI configuration"}
+        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":self.c["default_adapter"],"worker_alive":age is not None and 0<=age<15,"blocked_workspaces":blocked,"workers":self.c["workers"],"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
     def heartbeat(self):
         with self.db(True) as d: d.execute("INSERT OR REPLACE INTO meta VALUES('heartbeat',?)",(str(time.time()),))
     def recover(self):
@@ -215,7 +216,12 @@ spec("agent_submit","Queue a prompt for an operator-configured CLI and workspace
 spec("agent_status","Read job state",{"job_id":S},("job_id",)),
 spec("agent_result","Read final answer and diagnostics",{"job_id":S},("job_id",)),
 spec("agent_list_jobs","List jobs",{"limit":{"type":"integer","minimum":1,"maximum":100}}),
-spec("agent_cancel_queued","Cancel only queued work",{"job_id":S},("job_id",),False)]
+spec("agent_cancel_queued","Cancel only queued work",{"job_id":S},("job_id",),False),
+spec("research_grants","Read locally activated workspace research grants",{}),
+spec("research_read","Read an allowed small research file",{"workspace":S,"path":S},("workspace","path")),
+spec("research_write","Optimistic-SHA workspace file update, requires local persistent grant",{"workspace":S,"path":S,"content":S,"expected_sha256":S},("workspace","path","content","expected_sha256"),False),
+spec("research_binance_spec","Validate a static Binance Data Vision archive URL; does NOT download",{"workspace":S,"url":S},("workspace","url")),
+spec("research_process_self","Display only bridge process identity after local grant",{"workspace":S},("workspace",))]
 class Legacy:
     def __init__(self,argv):
         env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
@@ -241,7 +247,12 @@ def dispatch(q,legacy,r):
             if set(t["name"] for t in res["result"]["tools"]) & set(t["name"] for t in TOOLS): raise ValueError("Tool name collision")
             res["result"]["tools"]+=TOOLS
         return res
-    handlers={"agent_info":q.info,"agent_submit":q.submit,"agent_status":q.status,"agent_result":lambda job_id:q.status(job_id,True),"agent_list_jobs":q.list,"agent_cancel_queued":q.cancel}
+    handlers={"agent_info":q.info,"agent_submit":q.submit,"agent_status":q.status,"agent_result":lambda job_id:q.status(job_id,True),"agent_list_jobs":q.list,"agent_cancel_queued":q.cancel,
+              "research_grants":lambda:research_policy.grants(q.c),
+              "research_read":lambda workspace,path:research_policy.read(q.c,workspace,path),
+              "research_write":lambda workspace,path,content,expected_sha256:research_policy.write(q.c,workspace,path,content,expected_sha256),
+              "research_binance_spec":lambda workspace,url:research_policy.binance_spec(q.c,workspace,url),
+              "research_process_self":lambda workspace:{"pid":os.getpid(),"grant":bool(research_policy.check(q.c,workspace,"process-own"))}}
     if m=="tools/call" and name in handlers:
         try:
             data=handlers[name](**params.get("arguments",{})); result={"content":[{"type":"text","text":js(data)}]}
@@ -259,9 +270,18 @@ def serve(c):
             if res is not None: print(js(res),flush=True)
     finally: legacy.close()
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--config",required=True); p.add_argument("mode",choices=["serve","worker","once","doctor","ack-recovery"]); p.add_argument("--workspace"); a=p.parse_args(); c=load(a.config)
+    p=argparse.ArgumentParser(); p.add_argument("--config",required=True); p.add_argument("mode",choices=["serve","worker","once","doctor","ack-recovery","grant-research","revoke-research"]); p.add_argument("--workspace"); p.add_argument("--operations",nargs="+"); p.add_argument("--hours",type=int,default=24); a=p.parse_args(); c=load(a.config)
     if a.mode=="serve": serve(c)
     elif a.mode=="doctor": print(js(Queue(c).info()))
+    elif a.mode in ("grant-research","revoke-research"):
+        if not sys.stdin.isatty() or not a.workspace: raise PermissionError("Interactive local terminal required")
+        if a.mode=="grant-research":
+            print("LOCAL RESEARCH GRANT",a.workspace,a.operations,"hours",a.hours)
+            if input("Type AUTHORIZE_RESEARCH to activate: ")!="AUTHORIZE_RESEARCH": raise PermissionError("Not authorized")
+            print(js(research_policy.local_change(c,a.workspace,a.operations,a.hours)))
+        else:
+            if input("Type REVOKE_RESEARCH to revoke: ")!="REVOKE_RESEARCH": raise PermissionError("Not authorized")
+            print(js(research_policy.local_change(c,a.workspace,revoke=True)))
     elif a.mode=="ack-recovery":
         if not sys.stdin.isatty() or not a.workspace: raise PermissionError("Local interactive acknowledgment required")
         with lock(c["state_dir"]):

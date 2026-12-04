@@ -1,5 +1,33 @@
 # AI Control Plane — MCP Bridge and autonomous CLI agents
 
+## Research workspace grants — experimental 2.1.0-rc1 branch
+
+The [research policy implementation](ai-control-plane-mcp/cli-autonomy/research_policy.py) is currently on [feat/workspace-research-policy-v2](https://github.com/Trochez/ai-control-plane/tree/feat/workspace-research-policy-v2), **not yet a production-approved release**. It adds local-only, persistent, expiring per-workspace grants and five MCP tools: `research_grants`, `research_read`, `research_write`, `research_binance_spec`, and `research_process_self`. Local grant/revoke commands are not remote MCP tools. Legacy approvals and autonomous Pax privileges are **unchanged**. Research Python execution, training and real Binance downloads are **not enabled** without independently verified OS isolation and egress restrictions. Do not treat a workspace allowlist as an OS sandbox.
+
+Windows existing-installation upgrade, from a reviewed local checkout of this branch, in a **regular non-administrator PowerShell**, after intentionally stopping the ACP bridge and worker (not the provider):
+
+```powershell
+$Repo = Join-Path $HOME 'src\acp-source'
+git -C $Repo fetch origin feat/workspace-research-policy-v2
+git -C $Repo switch feat/workspace-research-policy-v2
+& (Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1')
+```
+
+The updater runs unit tests and compile checks before touching the installed program, backs up replaced files and `config.json`, and preserves configured Pax, OmniRoute, provider model, credentials, workspace aliases and existing `pax-nvidia` tunnel YAML. Restart the existing worker and tunnel using your normal launch sequence, then verify `agent_info` and `research_grants`. Remote verification is required after restart.
+
+A local console on that Windows machine must explicitly authorize each workspace grant (once per chosen scope and duration):
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+python "$Base\bridge.py" --config "$Base\config.json" grant-research --workspace bot_trading --operations read write binance-history process-own --hours 24
+# Type AUTHORIZE_RESEARCH in the local console.
+python "$Base\bridge.py" --config "$Base\config.json" revoke-research --workspace bot_trading
+# Type REVOKE_RESEARCH in the local console.
+```
+
+Grant only an alias already present in your existing configuration. Revocation takes effect on the next research operation. These research grants are **not** automatically applied to legacy `run_command`, Pax shell tools, administrative tools or financial actions. See [detailed security limitations and acceptance criteria](ai-control-plane-mcp/cli-autonomy/README.md).
+
+
 [Español](README.es.md) · [Base installation EN](ai-control-plane-mcp/docs/INSTALL_EN.md) · [Instalación base ES](ai-control-plane-mcp/docs/INSTALL_ES.md) · [Security](ai-control-plane-mcp/SECURITY.md) · [Validation](ai-control-plane-mcp/docs/VALIDATION.md) · [Bridge source and tests](ai-control-plane-mcp/cli-autonomy/) · [OneShot launcher](ai-control-plane-mcp/cli-autonomy/Start-ACP-OneShot.ps1)
 
 
@@ -7,7 +35,7 @@
 
 ChatGPT or any compatible MCP client → private Secure MCP Tunnel (optional for local clients) → Windows Python Bridge v2 → original WSL MCP gateway (24 tools) and durable local worker (six agent tools) → configured CLI → model/provider → authorized project. The client, executor and model are independent. The qualified route is Windows 10/11 with WSL2 Ubuntu, a Windows Pax CLI and a local or remote model provider. The base gateway supports Linux/Ubuntu and WSL2; see the base guides for Linux STDIO. Native macOS/Linux autonomous Bridge installation and non-Pax executors have not been qualified by this Windows runbook. Codex is optional. No inbound public port, AI Loop, Temporal, or NVIDIA-specific model is required. Cloud account, plan, workspace and tunnel permissions may constrain ChatGPT integration; local STDIO does not require an OpenAI tunnel key.
 
-Base source 1.0.1 reports runtime version 1.0.0. Autonomy 2.0.0-rc1 is a candidate, originally published at [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). A real Windows/WSL Pax read-only run on 2026-12-02 completed with exit 0, a fresh session and Unicode output after UTF-8 was enabled. This is not a clean-PC test of the new OneShot launcher, a production security certification, or qualification of all providers. The root allowlist and CLI workspace policy are not OS sandboxes: run only with least privilege and isolate the executor from sensitive files, production credentials and live trading. Never commit keys, private config, state or approvals.
+Base source 1.0.1 reports runtime version 1.0.0. Autonomy 2.0.0-rc1 was the previous candidate, originally published at [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). A real Windows/WSL Pax read-only run on 2026-12-02 completed with exit 0, a fresh session and Unicode output after UTF-8 was enabled. This is not a clean-PC test of the new OneShot launcher, a production security certification, or qualification of all providers. The root allowlist and CLI workspace policy are not OS sandboxes: run only with least privilege and isolate the executor from sensitive files, production credentials and live trading. Never commit keys, private config, state or approvals.
 
 ## 1. Fresh Windows prerequisites (once)
 
@@ -146,7 +174,7 @@ python "$Base\bridge.py" --config "$Base\config.json" doctor
 ```
 
 
-Expected: INSTALL_PASS on fresh installation, MCP_DISCOVERY_PASS: 30, and doctor showing version 2.0.0-rc1, default_adapter pax, test workspace. worker_alive may be false until startup. The bridge includes agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued in addition to the base tools. A successful discovery is not a live model test.
+Expected: INSTALL_PASS on fresh installation, MCP_DISCOVERY_PASS: 35, and doctor showing version 2.1.0-rc1, default_adapter pax, test workspace. worker_alive may be false until startup. The bridge includes agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued in addition to the base tools. A successful discovery is not a live model test.
 
 ## 4. OpenAI Secure MCP Tunnel setup (once; skip for local-only STDIO)
 
@@ -258,7 +286,7 @@ doctor must report worker_alive=true, expected workspace/default_adapter, and no
 
 ## 6. Connect ChatGPT and accept the system end-to-end
 
-Keep both consoles running. In an eligible ChatGPT workspace open Plugins, add a custom MCP server, choose Tunnel, select or paste the same tunnel ID, configure authentication as required, review permissions and create the plugin (e.g. ai-control-plane). Enable it in a regular chat. Refresh discovery or reconnect after changing the server. The expected combined discovery is 30 tools, although server_info itself reports only 24 for the forwarded base gateway.
+Keep both consoles running. In an eligible ChatGPT workspace open Plugins, add a custom MCP server, choose Tunnel, select or paste the same tunnel ID, configure authentication as required, review permissions and create the plugin (e.g. ai-control-plane). Enable it in a regular chat. Refresh discovery or reconnect after changing the server. The expected combined discovery on this branch is 35 tools, although server_info itself reports only 24 for the forwarded base gateway.
 
 First call server_info, agent_info, list_roots, agent_list_jobs, git_status(root=test) and file_metadata(root=test,path=AGENTS.md). Verify worker_alive, authorized/unblocked root and workspace, no incompatible jobs, and Git exit_code 0. If any fail, stop before submission. Ask the client to call agent_submit with a unique key and **omit session_id**:
 
