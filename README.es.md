@@ -1,5 +1,33 @@
 # AI Control Plane — MCP Bridge y agentes CLI autónomos
 
+## Permisos persistentes de investigación — rama experimental 2.1.0-rc1
+
+La implementación está en [feat/workspace-research-policy-v2](https://github.com/Trochez/ai-control-plane/tree/feat/workspace-research-policy-v2) y **no está certificada para producción**. Agrega permisos locales persistentes, revocables y con vencimiento por workspace, además de cinco herramientas MCP: `research_grants`, `research_read`, `research_write`, `research_binance_spec` y `research_process_self`. Las aprobaciones legacy siguen intactas. La ejecución de Python, el entrenamiento y las descargas reales quedan **bloqueadas** hasta incorporar aislamiento del sistema operativo y controles de red comprobados. Un directorio autorizado no constituye un sandbox.
+
+Actualización oneshot desde un checkout revisado de esta rama, en PowerShell **sin privilegios de administrador**, después de detener explícitamente el bridge y el worker ACP:
+
+```powershell
+$Repo = Join-Path $HOME 'src\acp-source'
+git -C $Repo fetch origin feat/workspace-research-policy-v2
+git -C $Repo switch feat/workspace-research-policy-v2
+& (Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1')
+```
+
+El actualizador ejecuta pruebas, respalda archivos previos y `config.json`, y no sobrescribe Pax, OmniRoute, claves, modelo, aliases, ni perfil del túnel. Reinicia los componentes ACP con tu método habitual y verifica `agent_info` y `research_grants`.
+
+La activación y revocación se ejecutan **solo localmente**, una vez por alcance/duración:
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+python "$Base\bridge.py" --config "$Base\config.json" grant-research --workspace bot_trading --operations read write binance-history process-own --hours 24
+# Escribe AUTHORIZE_RESEARCH en la consola local.
+python "$Base\bridge.py" --config "$Base\config.json" revoke-research --workspace bot_trading
+# Escribe REVOKE_RESEARCH en la consola local.
+```
+
+Solo pueden utilizarse aliases existentes en `config.json`. La revocación afecta la siguiente operación de investigación. **No** autoriza comandos legacy, terminal libre de Pax, administración ni transacciones financieras. Consulta [limitaciones y criterios de aceptación](ai-control-plane-mcp/cli-autonomy/README.md).
+
+
 [English](README.md) · [Base installation EN](ai-control-plane-mcp/docs/INSTALL_EN.md) · [Instalación base ES](ai-control-plane-mcp/docs/INSTALL_ES.md) · [Security](ai-control-plane-mcp/SECURITY.md) · [Validation](ai-control-plane-mcp/docs/VALIDATION.md) · [Bridge source and tests](ai-control-plane-mcp/cli-autonomy/) · [OneShot launcher](ai-control-plane-mcp/cli-autonomy/Start-ACP-OneShot.ps1)
 
 
