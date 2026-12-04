@@ -95,7 +95,7 @@ def binance_spec(config,workspace,url):
     u=urlsplit(url)
     if u.scheme!="https" or u.netloc!="data.binance.vision" or u.query or u.fragment:
         raise PermissionError("Host denied")
-    if not re.fullmatch(r"/data/(?:spot|futures/(?:um|cm))/(?:daily|monthly)/(?:aggTrades|trades|klines)/[A-Za-z0-9_./-]+\\.zip",u.path) or ".." in u.path.split("/"):
+    if not re.fullmatch(r"/data/(?:spot|futures/(?:um|cm))/(?:daily|monthly)/(?:aggTrades|trades|klines)/[A-Za-z0-9_./-]+\.zip",u.path) or ".." in u.path.split("/"):
         raise PermissionError("Archive path denied")
     return {"authorized_url":url,"execution":"REQUIRES_ISOLATED_DOWNLOADER"}
 
