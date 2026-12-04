@@ -63,7 +63,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Python UTF-8 check failed.' }
     $discovery = @(& $Python $Probe $Cfg)
     $discovery | Write-Output
-    if ($LASTEXITCODE -ne 0 -or -not ($discovery -match ('^MCP_DISCOVERY_PASS:\s*' + $ExpectedTools + '.PSObject.Properties[$config.default_adapter].Value
+    $probeExit = $LASTEXITCODE
+    $expectedLine = 'MCP_DISCOVERY_PASS: ' + $ExpectedTools
+    if ($probeExit -ne 0 -or $discovery -notcontains $expectedLine) {
+        throw "MCP discovery failed: expected $ExpectedTools tools"
+    }
+    $adapter = $config.adapters.PSObject.Properties[$config.default_adapter].Value
     if (-not $adapter -or -not $adapter.start -or -not (Test-Path -LiteralPath $adapter.start[0] -PathType Leaf)) { throw 'Default adapter executable missing.' }
     if ($config.default_adapter -eq 'pax') {
         & $adapter.start[0] --version
@@ -120,66 +125,6 @@ try {
     $doctor | ConvertTo-Json -Compress -Depth 6
     Write-Host 'LOCAL_READY=PASS'
     Write-Host 'WSL_SANDBOX_ACCEPTANCE=NOT_TESTED_BY_LAUNCHER'
-    Write-Host 'REMOTE_ACCEPTANCE=PENDING: call server_info, agent_info, list_roots, agent_list_jobs and perform a read-only fresh-session test.'
-} catch {
-    Write-Host "LOCAL_READY=NO_GO: $($_.Exception.Message)" -ForegroundColor Red
-    exit 1
-}
-))) {
-        throw "MCP discovery failed: expected $ExpectedTools tools"
-    }
-    $adapter = $config.adapters.PSObject.Properties[$config.default_adapter].Value
-    if (-not $adapter -or -not $adapter.start -or -not (Test-Path -LiteralPath $adapter.start[0] -PathType Leaf)) { throw 'Default adapter executable missing.' }
-    if ($config.default_adapter -eq 'pax') {
-        & $adapter.start[0] --version
-        if ($LASTEXITCODE -ne 0) { throw 'Pax executable failed.' }
-    }
-    if ($ProviderPort -gt 0) {
-        if (-not (Test-NetConnection localhost -Port $ProviderPort -InformationLevel Quiet -WarningAction SilentlyContinue)) {
-            throw "Provider TCP unavailable: $ProviderPort. Start the configured provider."
-        }
-        Write-Host 'PROVIDER_TCP=PASS (not an inference test)'
-    } else { Write-Host 'PROVIDER_TCP=SKIP' }
-    # Validate presence before starting services, but never print or pass the key as an argument.
-    $key = $env:CONTROL_PLANE_API_KEY
-    if ([string]::IsNullOrWhiteSpace($key)) { $key = [Environment]::GetEnvironmentVariable('CONTROL_PLANE_API_KEY','User') }
-    if ([string]::IsNullOrWhiteSpace($key)) { $key = [Environment]::GetEnvironmentVariable('CONTROL_PLANE_API_KEY','Machine') }
-    if ([string]::IsNullOrWhiteSpace($key)) { throw 'Tunnel runtime key missing.' }
-    Write-Host 'RUNTIME_KEY_PRESENT=PASS'
-    $doctor = Get-Doctor
-    if ($doctor.workspaces -notcontains $Workspace -or $doctor.blocked_workspaces -contains $Workspace) {
-        throw 'Workspace missing or blocked; inspect recovery state.'
-    }
-    if ($doctor.worker_alive -eq $true) {
-        Write-Host 'WORKER=ALREADY_ACTIVE (existing environment not verified)'
-    } elseif (@(Get-WorkerProcesses).Count -gt 0) {
-        throw 'Worker process exists but heartbeat is unhealthy; inspect it, do not duplicate.'
-    } else {
-        # Do not give the new worker the tunnel credential.
-        Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
-        try { Start-Console $Worker } finally { $env:CONTROL_PLANE_API_KEY = $key }
-        $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
-        do { Start-Sleep -Seconds 1; $doctor = Get-Doctor } until ($doctor.worker_alive -eq $true -or (Get-Date) -ge $deadline)
-        if ($doctor.worker_alive -ne $true) { throw 'Worker heartbeat missing; inspect its terminal.' }
-        Write-Host 'WORKER=PASS'
-    }
-    $env:CONTROL_PLANE_API_KEY = $key
-    Remove-Variable key -ErrorAction SilentlyContinue
-    if (@(Get-Tunnels).Count -gt 0) {
-        Write-Host 'TUNNEL=ALREADY_ACTIVE (profile and connectivity not verified)'
-    } else {
-        Start-Console $Tunnel
-        $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
-        do { Start-Sleep -Seconds 1 } until (@(Get-Tunnels).Count -gt 0 -or (Get-Date) -ge $deadline)
-        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel process missing; inspect its terminal.' }
-        Start-Sleep -Seconds 2
-        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel exited; inspect its terminal.' }
-        Write-Host 'TUNNEL_PROCESS=PASS (not a remote handshake)'
-    }
-    $doctor = Get-Doctor
-    if ($doctor.worker_alive -ne $true -or $doctor.blocked_workspaces -contains $Workspace) { throw 'Final worker check failed.' }
-    $doctor | ConvertTo-Json -Compress -Depth 6
-    Write-Host 'LOCAL_READY=PASS'
     Write-Host 'REMOTE_ACCEPTANCE=PENDING: call server_info, agent_info, list_roots, agent_list_jobs and perform a read-only fresh-session test.'
 } catch {
     Write-Host "LOCAL_READY=NO_GO: $($_.Exception.Message)" -ForegroundColor Red
