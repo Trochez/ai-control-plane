@@ -36,6 +36,16 @@ class ResearchPolicyTests(unittest.TestCase):
         outside.write_text("secret")
         (Path(self.c["workspaces"]["bot_trading"])/"escape").symlink_to(outside)
         with self.assertRaises(PermissionError): read(self.c,"bot_trading","escape")
+    def test_cross_platform_path_anchors(self):
+        self.grant()
+        for path in ("/etc/passwd", "/Windows/System32", "C:relative.txt",
+                     "C:/Windows/System32", "//server/share/file.txt",
+                     "\\Windows\\System32", "\\\\server\\share\\file.txt",
+                     ".", "sub/../file.txt", "file.txt:stream", "NUL.txt",
+                     "COM1", "file.txt.", "file.txt ", ".env.local"):
+            with self.subTest(path=path),self.assertRaises(PermissionError):
+                check(self.c,"bot_trading","read",path)
+        self.assertEqual(read(self.c,"bot_trading","file.txt")["content"],"initial")
     def test_training_denied_without_os_sandbox(self):
         self.grant(["train-offline"])
         (Path(self.c["workspaces"]["bot_trading"])/"test.py").write_text("print(1)")
