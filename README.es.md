@@ -1,5 +1,26 @@
 # AI Control Plane — MCP Bridge y agentes CLI autónomos
 
+## Flujo OneShot actualizado (2.2.0-rc1)
+
+Para la instalación Windows existente, utiliza un checkout revisado en el disco elegido. Por ejemplo, después de finalizar los trabajos activos y detener el worker y túnel ACP:
+
+```powershell
+$Repo = 'D:\works\ai-control-plane\.acp-research-source'
+git -C $Repo pull --ff-only origin feat/workspace-research-policy-v2
+if ($LASTEXITCODE -ne 0) { throw 'Git update failed' }
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir 'D:\ACP-Research-Backups' -TempDir 'D:\ACP-Temp'
+```
+
+Si WSL ya se actualizó correctamente y solo falló Windows, añade `-ResumeWindowsOnly` al mismo comando. Las pruebas Windows se ejecutan antes de modificar WSL y el actualizador Windows restaura sus archivos si falla el descubrimiento esperado de 44 herramientas. Usa un directorio de respaldo privado fuera de las raíces expuestas. No se migra el runtime existente, VHD de WSL ni perfil del túnel.
+
+El instalador despliega el iniciador junto al runtime, tanto en una instalación nueva como en una actualización. Después de actualizar, inicia con:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research -TempDir 'D:\ACP-Temp' -RequireResearchGrant
+```
+
+`-RequireResearchGrant` comprueba la concesión Windows existente del workspace seleccionado; omítelo para arranque legacy de lectura. No concede permisos ni verifica la autorización del sandbox WSL. El iniciador exige 44 herramientas por defecto; `-ExpectedTools 39` o `42` es compatibilidad parcial explícita, no aceptación completa. El instalador Windows nuevo también admite `-TempDir`. `LOCAL_READY=PASS` no demuestra conexión remota ni cualificación del sandbox. Consulta los pasos de cualificación local. La política rechaza rutas Windows enraizadas, relativas a unidad, UNC y dispositivos reservados; CI nativa Windows se suma a CI Linux.
+
 ## Candidata coordinada 2.2.0-rc1 — cualificación local obligatoria
 
 **No es una versión estable.** Las instrucciones 2.1.0 de abajo son históricas. Finaliza los trabajos activos y detén el worker y su túnel ACP (mantén OmniRoute). Utiliza un checkout revisado de la rama, PowerShell normal y el gateway Ubuntu/acpmcp existente.
