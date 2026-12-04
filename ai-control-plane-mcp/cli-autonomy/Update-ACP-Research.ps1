@@ -1,7 +1,7 @@
 # Safe in-place upgrade from the already checked-out feature branch.
 # PowerShell 5.1/7. Does not touch Pax, OmniRoute, tunnel profile, credentials or config.json.
 [CmdletBinding()]
-param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'))
+param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'), [string]$BackupDir = '')
 $ErrorActionPreference = 'Stop'
 $Source = $PSScriptRoot
 $Config = Join-Path $InstallDir 'config.json'
@@ -29,7 +29,9 @@ if ($workers.Count -ne 0) {
     throw 'ACP bridge/worker is running: stop those processes intentionally, leave the tunnel profile intact, then rerun upgrade.'
 }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$backup = Join-Path $InstallDir ("backup-research-" + $stamp)
+if ([string]::IsNullOrWhiteSpace($BackupDir)) { $BackupDir = $InstallDir }
+New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
+$backup = Join-Path $BackupDir ("backup-research-" + $stamp + "-" + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $backup -ErrorAction Stop | Out-Null
 foreach ($file in $Files) {
     $dest=Join-Path $InstallDir $file
