@@ -1,6 +1,6 @@
 # Operator-local coordinated update. PowerShell 5.1/7; does not stop active jobs.
 [CmdletBinding()]
-param([string]$Distro='Ubuntu', [string]$BackupDir = '')
+param([string]$Distro='Ubuntu', [string]$BackupDir = '', [string]$TempDir = '', [switch]$ResumeWindowsOnly)
 $ErrorActionPreference='Stop'
 $Base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Bridge=Join-Path $Base 'bridge.py'
@@ -10,6 +10,10 @@ $running=@(Get-CimInstance Win32_Process | Where-Object {
     $_.CommandLine -and $_.CommandLine.IndexOf($Bridge,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -match '\b(worker|serve)\b'
 })
 if ($running.Count -gt 0) { throw 'Drain jobs and stop ACP worker and tunnel first.' }
+if ($TempDir) {
+    New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
+    $env:TEMP=$TempDir; $env:TMP=$TempDir
+}
 # Qualify Windows source before modifying WSL to avoid split updates on test failures.
 $env:PYTHONUTF8='1'
 $env:PYTHONIOENCODING='utf-8'
@@ -18,6 +22,7 @@ try {
     & python -m unittest -v test_bridge test_research_policy
     if ($LASTEXITCODE -ne 0) { throw 'Windows preflight failed; WSL unchanged.' }
 } finally { Pop-Location }
+if (-not $ResumeWindowsOnly) {
 $WslScript=Join-Path $PSScriptRoot 'Update-ACP-WSL.sh'
 # Older checkouts may contain CRLF despite the Git attributes; normalize before Bash.
 $ShellText=[IO.File]::ReadAllText($WslScript)
@@ -29,8 +34,14 @@ $LinuxScript=(& wsl.exe -d $Distro -u root --exec wslpath -a $WslScript)
 if ($LASTEXITCODE -ne 0 -or -not $LinuxScript) { throw 'Cannot resolve WSL source path' }
 & wsl.exe -d $Distro -u root --exec bash $LinuxScript.Trim()
 if ($LASTEXITCODE -ne 0) { throw 'WSL gateway upgrade failed' }
+} else {
+    # Read-only gateway check before touching Windows. The final probe must discover 44 tools.
+    $legacy = @(& wsl.exe -d $Distro -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp selfcheck)
+    if ($LASTEXITCODE -ne 0 -or -not ($legacy -match 'SELF_CHECK=PASS')) { throw 'WSL selfcheck failed; run full upgrade.' }
+    Write-Host 'WSL_UPGRADE=SKIP (operator requested resume; final 44-tool probe required)'
+}
 try {
-    & (Join-Path $PSScriptRoot 'Update-ACP-Research.ps1') -BackupDir $BackupDir
+    & (Join-Path $PSScriptRoot 'Update-ACP-Research.ps1') -BackupDir $BackupDir -TempDir $TempDir -ExpectedTools 44
     $probe=@(& python (Join-Path $Base 'probe.py') $Cfg)
     if ($LASTEXITCODE -ne 0 -or -not ($probe -match '^MCP_DISCOVERY_PASS:\s*44$')) { throw 'Expected exactly 44 MCP tools' }
     $probe
