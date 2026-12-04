@@ -35,7 +35,7 @@ Solo pueden utilizarse aliases existentes en `config.json`. La revocación afect
 
 ChatGPT o cualquier cliente MCP compatible → Secure MCP Tunnel privado (opcional para clientes locales) → Bridge v2 Python en Windows → gateway MCP original en WSL (24 herramientas) y worker autónomo persistente (seis herramientas) → CLI configurado → modelo/proveedor → proyecto autorizado. Cliente, ejecutor y modelo son independientes. La ruta comprobada es Windows 10/11 con Ubuntu WSL2, Pax nativo de Windows y proveedor de modelo local o remoto. El gateway base admite Linux/Ubuntu y WSL2; consulta las guías base para STDIO en Linux. Esta guía no certifica instalación nativa del Bridge autónomo en macOS/Linux ni otros ejecutores. Codex es opcional. No se requiere puerto público entrante, AI Loop, Temporal ni modelo NVIDIA concreto. La integración ChatGPT depende de plan, organización, workspace y permisos de túneles; STDIO local no requiere clave de túnel OpenAI.
 
-El paquete base 1.0.1 informa versión runtime 1.0.0. Autonomía 2.0.0-rc1 es una candidata publicada originalmente en [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). Una ejecución real de solo lectura Windows/WSL/Pax del 2 de diciembre de 2026 terminó con código 0, sesión nueva y Unicode tras activar UTF-8. No equivale a probar el nuevo OneShot en un PC limpio, certificar seguridad de producción o validar todos los proveedores. Las raíces y workspaces no son un sandbox del SO: utiliza privilegios mínimos y aísla el ejecutor de archivos sensibles, credenciales productivas y trading real. Nunca subas claves, config privada, estado ni autorizaciones a Git.
+El paquete base 1.0.1 informa versión runtime 1.0.0. Autonomía 2.0.0-rc1 fue la candidata anterior publicada originalmente en [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). Una ejecución real de solo lectura Windows/WSL/Pax del 2 de diciembre de 2026 terminó con código 0, sesión nueva y Unicode tras activar UTF-8. No equivale a probar el nuevo OneShot en un PC limpio, certificar seguridad de producción o validar todos los proveedores. Las raíces y workspaces no son un sandbox del SO: utiliza privilegios mínimos y aísla el ejecutor de archivos sensibles, credenciales productivas y trading real. Nunca subas claves, config privada, estado ni autorizaciones a Git.
 
 ## 1. Prerrequisitos en Windows desde cero (una vez)
 
@@ -174,7 +174,7 @@ python "$Base\bridge.py" --config "$Base\config.json" doctor
 ```
 
 
-Esperado: INSTALL_PASS en instalación nueva, MCP_DISCOVERY_PASS: 30 y doctor con versión 2.0.0-rc1, default_adapter pax y workspace test. worker_alive puede ser false hasta iniciar el worker. Las seis herramientas adicionales son agent_info, agent_submit, agent_status, agent_result, agent_list_jobs y agent_cancel_queued. Descubrimiento no equivale a inferencia real.
+Esperado: INSTALL_PASS en instalación nueva, MCP_DISCOVERY_PASS: 35 y doctor con versión 2.1.0-rc1, default_adapter pax y workspace test. worker_alive puede ser false hasta iniciar el worker. Las seis herramientas adicionales son agent_info, agent_submit, agent_status, agent_result, agent_list_jobs y agent_cancel_queued. Descubrimiento no equivale a inferencia real.
 
 ## 4. Configurar OpenAI Secure MCP Tunnel (una vez; omitir si solo STDIO local)
 
@@ -286,7 +286,7 @@ doctor debe indicar worker_alive=true, workspace y default_adapter esperados y a
 
 ## 6. Conectar ChatGPT y aceptar la infraestructura de extremo a extremo
 
-Mantén ambas consolas abiertas. En un workspace ChatGPT elegible abre Plugins, agrega servidor MCP personalizado, selecciona Tunnel, elige o pega el mismo tunnel ID, configura autenticación requerida, revisa permisos y crea el plugin (p. ej. ai-control-plane). Actívalo en un chat convencional. Actualiza descubrimiento o reconecta después de cambiar el servidor. Se esperan 30 herramientas combinadas, aunque server_info informa solo las 24 del gateway base reenviado.
+Mantén ambas consolas abiertas. En un workspace ChatGPT elegible abre Plugins, agrega servidor MCP personalizado, selecciona Tunnel, elige o pega el mismo tunnel ID, configura autenticación requerida, revisa permisos y crea el plugin (p. ej. ai-control-plane). Actívalo en un chat convencional. Actualiza descubrimiento o reconecta después de cambiar el servidor. Se esperan 35 herramientas combinadas en esta rama, aunque server_info informa solo las 24 del gateway base reenviado.
 
 Ejecuta primero server_info, agent_info, list_roots, agent_list_jobs, git_status(root=test) y file_metadata(root=test,path=AGENTS.md). Verifica worker_alive, raíz y workspace autorizados/no bloqueados, ausencia de trabajos incompatibles y exit_code 0 de Git. Si algo falla, no envíes el trabajo. Solicita agent_submit con clave única y **sin session_id** (ejemplo de payload, adapta el prompt si deseas):
 
@@ -392,4 +392,4 @@ python "$Base\bridge.py" --config "$Base\config.json" ack-recovery --workspace $
 | Exceso de contexto o job fallido | Inspecciona resultados y Git antes de enviar otro; estado persistente y sesión nueva. |
 | Codex SKIP | Opcional; no bloquea Pax. |
 
-GO exige selfcheck/pruebas base, probe combinado de 30 herramientas, heartbeat real, raíz/workspace correctos, conexión remota real (si usas túnel) y un trabajo real de sesión nueva con exit 0 y evidencia independiente. No certifica despliegues productivos ni operaciones financieras. Para actualizar/rollback, detén servicios sin trabajos activos, respalda código/config/estado en privado, conserva versión anterior y perfil original, repite pruebas unitarias/descubrimiento/E2E antes de aceptar. El gateway anterior está documentado en [su README](ai-control-plane-mcp/README.md). Archivos históricos AI Loop son independientes de la integración MCP.
+GO exige selfcheck/pruebas base, probe combinado de 35 herramientas, heartbeat real, raíz/workspace correctos, conexión remota real (si usas túnel) y un trabajo real de sesión nueva con exit 0 y evidencia independiente. No certifica despliegues productivos ni operaciones financieras. Para actualizar/rollback, detén servicios sin trabajos activos, respalda código/config/estado en privado, conserva versión anterior y perfil original, repite pruebas unitarias/descubrimiento/E2E antes de aceptar. El gateway anterior está documentado en [su README](ai-control-plane-mcp/README.md). Archivos históricos AI Loop son independientes de la integración MCP.
