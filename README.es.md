@@ -1,5 +1,40 @@
 # AI Control Plane — MCP Bridge y agentes CLI autónomos
 
+## Candidata coordinada 2.2.0-rc1 — cualificación local obligatoria
+
+**No es una versión estable.** Las instrucciones 2.1.0 de abajo son históricas. Finaliza los trabajos activos y detén el worker y su túnel ACP (mantén OmniRoute). Utiliza un checkout revisado de la rama, PowerShell normal y el gateway Ubuntu/acpmcp existente.
+
+```powershell
+$Repo = Join-Path $env:LOCALAPPDATA 'ACP-Research-Source'
+$Branch = 'feat/workspace-research-policy-v2'
+if (!(Test-Path "$Repo\.git")) {
+    git clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+} else {
+    git -C $Repo pull --ff-only origin $Branch
+}
+if ($LASTEXITCODE -ne 0) { throw 'Git failed' }
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1"
+```
+
+El actualizador prueba ambas capas y conserva configuración y estado. Cada capa respalda sus archivos; el rollback entre capas no es atómico. Exige `COORDINATED_UPGRADE=PASS` y 44 herramientas descubiertas. Instala localmente los requisitos de sandbox como root de WSL si faltan; no reduzcas la seguridad del kernel para forzar un PASS:
+
+```powershell
+wsl -d Ubuntu -u root -- apt-get update
+wsl -d Ubuntu -u root -- apt-get install -y bubblewrap debootstrap
+wsl -d Ubuntu -u root -- debootstrap --variant=minbase --include=python3 noble /opt/acp-offline-rootfs https://archive.ubuntu.com/ubuntu/
+```
+
+El último comando presupone una ruta nueva/vacía y Ubuntu amd64; reutiliza una rootfs revisada si ya existe, sin sobrescribirla. La cualificación local como acpmcp crea una fixture sintética acotada bajo la raíz existente `p3r_research`:
+
+```powershell
+wsl -d Ubuntu -u acpmcp --cd /opt/acp-mcp/ai-control-plane-mcp --exec /opt/acp-mcp/ai-control-plane-mcp/.venv/bin/python -m acp_mcp.research_qualify --root p3r_research --rootfs /opt/acp-offline-rootfs
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin grant research-run --root p3r_research --minutes 43200
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin grant research-download --root p3r_research --minutes 43200
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research
+```
+
+Ejecuta la cualificación desde terminal interactiva; el módulo puede requerir cambiar primero el directorio de trabajo al gateway instalado (ver PYTHONPATH del wrapper). Escribe AUTHORIZE localmente cuando se solicite. Si falla la cualificación, detente: no debilites el sandbox. Comprueba `research_wsl_offline_run` con perfiles `acp-isolation-fixture` y `acp-training-fixture`. Las descargas requieren SHA256 publicado y quedan en estado privado; no hay trading real ni extracción automática. Para monitorizar rutas fuera de las raíces WSL configuradas, añade únicamente el directorio específico a [roots] del TOML local, nunca el home completo. Prioriza herramientas tipadas frente a aprobaciones legacy. La ejecución larga durable, exportación de modelos grandes, reinicio integrado y aceptación de carga real todavía no están cualificados; la fixture no certifica producción.
+
 ## Permisos persistentes de investigación — rama experimental 2.1.0-rc1
 
 La implementación está en [feat/workspace-research-policy-v2](https://github.com/Trochez/ai-control-plane/tree/feat/workspace-research-policy-v2) y **no está certificada para producción**. Agrega permisos locales persistentes, revocables y con vencimiento por workspace, además de cinco herramientas MCP: `research_grants`, `research_read`, `research_write`, `research_binance_spec` y `research_process_self`. Las aprobaciones legacy siguen intactas. La ejecución de Python, el entrenamiento y las descargas reales quedan **bloqueadas** hasta incorporar aislamiento del sistema operativo y controles de red comprobados. Un directorio autorizado no constituye un sandbox.
