@@ -10,6 +10,14 @@ $running=@(Get-CimInstance Win32_Process | Where-Object {
     $_.CommandLine -and $_.CommandLine.IndexOf($Bridge,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -match '\b(worker|serve)\b'
 })
 if ($running.Count -gt 0) { throw 'Drain jobs and stop ACP worker and tunnel first.' }
+# Qualify Windows source before modifying WSL to avoid split updates on test failures.
+$env:PYTHONUTF8='1'
+$env:PYTHONIOENCODING='utf-8'
+Push-Location $PSScriptRoot
+try {
+    & python -m unittest -v test_bridge test_research_policy
+    if ($LASTEXITCODE -ne 0) { throw 'Windows preflight failed; WSL unchanged.' }
+} finally { Pop-Location }
 $WslScript=Join-Path $PSScriptRoot 'Update-ACP-WSL.sh'
 # Older checkouts may contain CRLF despite the Git attributes; normalize before Bash.
 $ShellText=[IO.File]::ReadAllText($WslScript)
