@@ -3,7 +3,7 @@ import argparse, concurrent.futures, contextlib, hashlib, json, os, re, sqlite3,
 from pathlib import Path
 import research_policy
 
-VERSION = "2.1.0-rc1"
+VERSION = "2.2.0-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -221,7 +221,11 @@ spec("research_grants","Read locally activated workspace research grants",{}),
 spec("research_read","Read an allowed small research file",{"workspace":S,"path":S},("workspace","path")),
 spec("research_write","Optimistic-SHA workspace file update, requires local persistent grant",{"workspace":S,"path":S,"content":S,"expected_sha256":S},("workspace","path","content","expected_sha256"),False),
 spec("research_binance_spec","Validate a static Binance Data Vision archive URL; does NOT download",{"workspace":S,"url":S},("workspace","url")),
-spec("research_process_self","Display only bridge process identity after local grant",{"workspace":S},("workspace",))]
+spec("research_process_self","Display only bridge process identity after local grant",{"workspace":S},("workspace",)),
+spec("research_log_tail","Read bounded redacted log tail in granted Windows workspace. Prefer over legacy run_command; never use shell for log reads.",{"workspace":S,"path":S,"max_bytes":{"type":"integer"}},("workspace","path")),
+spec("research_checkpoint_status","Inspect checkpoint directory, slots count and manifest existence in granted workspace without commands.",{"workspace":S,"directory":S},("workspace","directory")),
+spec("research_monitor","Read bridge-host CPU and workspace disk capacity with process-own grant; not remote WSL metrics.",{"workspace":S},("workspace",)),
+spec("research_capabilities","Discover actual grants and supported research operations. Prefer typed tools; do not request legacy approval as automatic fallback.",{})]
 class Legacy:
     def __init__(self,argv):
         env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
@@ -252,7 +256,11 @@ def dispatch(q,legacy,r):
               "research_read":lambda workspace,path:research_policy.read(q.c,workspace,path),
               "research_write":lambda workspace,path,content,expected_sha256:research_policy.write(q.c,workspace,path,content,expected_sha256),
               "research_binance_spec":lambda workspace,url:research_policy.binance_spec(q.c,workspace,url),
-              "research_process_self":lambda workspace:{"pid":os.getpid(),"grant":bool(research_policy.check(q.c,workspace,"process-own"))}}
+              "research_process_self":lambda workspace:{"pid":os.getpid(),"grant":bool(research_policy.check(q.c,workspace,"process-own"))},
+              "research_log_tail":lambda workspace,path,max_bytes=12000:research_policy.log_tail(q.c,workspace,path,max_bytes),
+              "research_checkpoint_status":lambda workspace,directory:research_policy.checkpoint_status(q.c,workspace,directory),
+              "research_monitor":lambda workspace:research_policy.resource_snapshot(q.c,workspace),
+              "research_capabilities":lambda:{"grants":research_policy.grants(q.c),"prefer":["research_log_tail","research_checkpoint_status","research_monitor","research_read","research_write","list_files","read_file","system_snapshot","job_status","job_log"],"unsupported":["isolated_python","offline_training","actual_download"],"legacy_fallback":"explicit local approval only; never auto-fallback"}}
     if m=="tools/call" and name in handlers:
         try:
             data=handlers[name](**params.get("arguments",{})); result={"content":[{"type":"text","text":js(data)}]}
