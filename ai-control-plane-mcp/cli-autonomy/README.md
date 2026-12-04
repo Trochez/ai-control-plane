@@ -1,4 +1,4 @@
-# CLI-independent agent autonomy bridge 2.0.0-rc1
+# CLI-independent agent autonomy bridge 2.1.0-rc1
 
 ## Experimental research grants 2.1.0-rc1 / Permisos de investigación experimentales
 
@@ -29,7 +29,7 @@ Stop only the existing tunnel client with Ctrl+C in its original terminal, then 
 
     & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\start-tunnel.ps1"
 
-Refresh the existing ChatGPT plugin tools. Expect 30 tools. Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile pax-nvidia. No original profile is overwritten.
+Refresh the existing ChatGPT plugin tools. Expect 35 tools (24 base + 6 agent + 5 research). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile pax-nvidia. No original profile is overwritten.
 
 ## Adapter and client configuration / Configuración
 
