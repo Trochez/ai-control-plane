@@ -1,5 +1,33 @@
 # AI Control Plane — MCP Bridge and autonomous CLI agents
 
+## Research workspace grants — experimental 2.1.0-rc1 branch
+
+The [research policy implementation](ai-control-plane-mcp/cli-autonomy/research_policy.py) is currently on [feat/workspace-research-policy-v2](https://github.com/Trochez/ai-control-plane/tree/feat/workspace-research-policy-v2), **not yet a production-approved release**. It adds local-only, persistent, expiring per-workspace grants and five MCP tools: `research_grants`, `research_read`, `research_write`, `research_binance_spec`, and `research_process_self`. Local grant/revoke commands are not remote MCP tools. Legacy approvals and autonomous Pax privileges are **unchanged**. Research Python execution, training and real Binance downloads are **not enabled** without independently verified OS isolation and egress restrictions. Do not treat a workspace allowlist as an OS sandbox.
+
+Windows existing-installation upgrade, from a reviewed local checkout of this branch, in a **regular non-administrator PowerShell**, after intentionally stopping the ACP bridge and worker (not the provider):
+
+```powershell
+$Repo = Join-Path $HOME 'src\acp-source'
+git -C $Repo fetch origin feat/workspace-research-policy-v2
+git -C $Repo switch feat/workspace-research-policy-v2
+& (Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1')
+```
+
+The updater runs unit tests and compile checks before touching the installed program, backs up replaced files and `config.json`, and preserves configured Pax, OmniRoute, provider model, credentials, workspace aliases and existing `pax-nvidia` tunnel YAML. Restart the existing worker and tunnel using your normal launch sequence, then verify `agent_info` and `research_grants`. Remote verification is required after restart.
+
+A local console on that Windows machine must explicitly authorize each workspace grant (once per chosen scope and duration):
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+python "$Base\bridge.py" --config "$Base\config.json" grant-research --workspace bot_trading --operations read write binance-history process-own --hours 24
+# Type AUTHORIZE_RESEARCH in the local console.
+python "$Base\bridge.py" --config "$Base\config.json" revoke-research --workspace bot_trading
+# Type REVOKE_RESEARCH in the local console.
+```
+
+Grant only an alias already present in your existing configuration. Revocation takes effect on the next research operation. These research grants are **not** automatically applied to legacy `run_command`, Pax shell tools, administrative tools or financial actions. See [detailed security limitations and acceptance criteria](ai-control-plane-mcp/cli-autonomy/README.md).
+
+
 [Español](README.es.md) · [Base installation EN](ai-control-plane-mcp/docs/INSTALL_EN.md) · [Instalación base ES](ai-control-plane-mcp/docs/INSTALL_ES.md) · [Security](ai-control-plane-mcp/SECURITY.md) · [Validation](ai-control-plane-mcp/docs/VALIDATION.md) · [Bridge source and tests](ai-control-plane-mcp/cli-autonomy/) · [OneShot launcher](ai-control-plane-mcp/cli-autonomy/Start-ACP-OneShot.ps1)
 
 
