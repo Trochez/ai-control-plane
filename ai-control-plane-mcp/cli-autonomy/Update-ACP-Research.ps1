@@ -46,7 +46,7 @@ try {
     & $Python (Join-Path $InstallDir 'bridge.py') --config $Config doctor
     if ($LASTEXITCODE -ne 0) { throw 'Doctor failed after upgrade.' }
     & $Python (Join-Path $InstallDir 'probe.py') $Config
-    if ($LASTEXITCODE -ne 0) { throw '35-tool MCP discovery failed.' }
+    if ($LASTEXITCODE -ne 0) { throw 'MCP discovery failed.' }
 } catch {
     foreach ($file in $Files) {
         $saved=Join-Path $backup $file
