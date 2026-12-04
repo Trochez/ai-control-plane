@@ -8,7 +8,7 @@ operator="acpmcp"
 [[ -x "$target/bin/acp-mcp" && -d "$target/acp_mcp" ]] || { echo "Unexpected gateway installation"; exit 1; }
 id "$operator" >/dev/null
 [[ "$(realpath "$target")" == "$target" ]] || { echo "Linked install refused"; exit 1; }
-files=(tools.py cli.py store.py research_exec.py research_download.py research_qualify.py)
+files=(tools.py cli.py store.py research_exec.py research_download.py research_qualify.py research_acceptance.py)
 for file in "${files[@]}"; do
   [[ -f "$src/acp_mcp/$file" && ! -L "$src/acp_mcp/$file" ]] || exit 1
 done
