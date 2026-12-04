@@ -53,19 +53,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Doctor failed after upgrade.' }
     $probe = @(& $Python (Join-Path $InstallDir 'probe.py') $Config)
     $probe | Write-Output
-    if ($LASTEXITCODE -ne 0 -or -not ($probe -match ('^MCP_DISCOVERY_PASS:\s*' + $ExpectedTools + '
-} catch {
-    foreach ($file in $Files) {
-        $saved=Join-Path $backup $file
-        if (Test-Path -LiteralPath $saved) { Copy-Item -LiteralPath $saved -Destination (Join-Path $InstallDir $file) -Force }
-        else { Remove-Item -LiteralPath (Join-Path $InstallDir $file) -Force -ErrorAction SilentlyContinue }
-    }
-    throw
-}
-Write-Host "UPGRADE_FILES=PASS; BACKUP=$backup"
-Write-Host 'PAX_CONFIG=PRESERVED; OMNIROUTE=PRESERVED; TUNNEL_PROFILE=PRESERVED; ACP_CONFIG=PRESERVED'
-Write-Host 'LIVE_MCP=NOT_TESTED; restart the worker/tunnel intentionally and run remote acceptance.'
-))) {
+    $probeExit = $LASTEXITCODE
+    $expectedLine = 'MCP_DISCOVERY_PASS: ' + $ExpectedTools
+    if ($probeExit -ne 0 -or $probe -notcontains $expectedLine) {
         throw "MCP discovery failed: expected $ExpectedTools tools."
     }
 } catch {
