@@ -28,7 +28,7 @@ def main():
     admin=sub.add_parser('admin');ad=admin.add_subparsers(dest='admin_action',required=True)
     ad.add_parser('pending')
     approve=ad.add_parser('approve');approve.add_argument('id')
-    grant=ad.add_parser('grant');grant.add_argument('scope',choices=['write']);grant.add_argument('--root',required=True);grant.add_argument('--minutes',type=int,default=30)
+    grant=ad.add_parser('grant');grant.add_argument('scope',choices=['write','research-run','research-download']);grant.add_argument('--root',required=True);grant.add_argument('--minutes',type=int,default=30)
     ad.add_parser('revoke-grants')
     args=p.parse_args()
     try:
@@ -72,12 +72,12 @@ def main():
             elif args.admin_action=='grant':
                 if args.root not in cfg.roots:raise ValueError('Unknown root alias')
                 if not 1<=args.minutes<=480:raise ValueError('minutes must be 1..480')
-                print(f'Write access: root={args.root} path={cfg.roots[args.root]} duration={args.minutes} minutes')
-                _tty_confirm('Type AUTHORIZE to grant time-limited write access: ')
+                print(f'Grant {args.scope}: root={args.root} path={cfg.roots[args.root]} duration={args.minutes} minutes')
+                _tty_confirm('Type AUTHORIZE to grant this time-limited scope: ')
                 gid=store.grant(args.scope,args.root,args.minutes*60)
                 print('GRANT:',gid)
             elif args.admin_action=='revoke-grants':
-                _tty_confirm('Type AUTHORIZE to revoke all write grants: ')
+                _tty_confirm('Type AUTHORIZE to revoke all gateway grants: ')
                 print('REVOKED:',store.revoke_grants())
     except (RuntimeError,ValueError,PermissionError) as exc:
         print(f'ERROR: {exc}',file=sys.stderr);return 2
