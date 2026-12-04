@@ -1,6 +1,6 @@
 # Operator-local coordinated update. PowerShell 5.1/7; does not stop active jobs.
 [CmdletBinding()]
-param([string]$Distro='Ubuntu', [string]$BackupDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'update-backups'))
+param([string]$Distro='Ubuntu', [string]$BackupDir = '')
 $ErrorActionPreference='Stop'
 $Base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Bridge=Join-Path $Base 'bridge.py'
