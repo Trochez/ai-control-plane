@@ -260,7 +260,7 @@ def dispatch(q,legacy,r):
               "research_log_tail":lambda workspace,path,max_bytes=12000:research_policy.log_tail(q.c,workspace,path,max_bytes),
               "research_checkpoint_status":lambda workspace,directory:research_policy.checkpoint_status(q.c,workspace,directory),
               "research_monitor":lambda workspace:research_policy.resource_snapshot(q.c,workspace),
-              "research_capabilities":lambda:{"grants":research_policy.grants(q.c),"prefer":["research_log_tail","research_checkpoint_status","research_monitor","research_wsl_log_tail","research_wsl_checkpoint","research_wsl_resources","research_read","research_write","list_files","read_file","system_snapshot","job_status","job_log"],"unsupported":["isolated_python","offline_training","actual_download"],"legacy_fallback":"explicit local approval only; never auto-fallback"}}
+              "research_capabilities":lambda:{"grants":research_policy.grants(q.c),"prefer":["research_log_tail","research_checkpoint_status","research_monitor","research_wsl_log_tail","research_wsl_checkpoint","research_wsl_resources","research_read","research_write","list_files","read_file","system_snapshot","job_status","job_log"],"optional_wsl":["research_wsl_offline_run","research_wsl_download"],"requirements":"WSL tools require current gateway, local scoped grants and locally qualified fixed offline profiles","unsupported":["arbitrary_python","durable_training_artifact_export"],"legacy_fallback":"explicit local approval only; never auto-fallback"}}
     if m=="tools/call" and name in handlers:
         try:
             data=handlers[name](**params.get("arguments",{})); result={"content":[{"type":"text","text":js(data)}]}
