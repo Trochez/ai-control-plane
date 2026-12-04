@@ -171,6 +171,26 @@ max_read_bytes = 10000
                 mock.assert_called_once()
                 self.assertEqual(mock.call_args.kwargs['idempotency_key'],'p000004-review-v1')
 
+    def test_wsl_research_monitor(self):
+        (self.root/'job.log').write_text('x'*200+' API_KEY=private-value')
+        args={'root':'workspace','path':'job.log','max_bytes':64}
+        result=self.tool('research_wsl_log_tail',args)
+        self.assertFalse(result['isError'],result)
+        self.assertTrue(result['structuredContent']['truncated'])
+        self.assertNotIn('private-value',result['structuredContent']['tail'])
+        (self.root/'alias.log').symlink_to(self.root/'job.log')
+        self.assertTrue(self.tool('research_wsl_log_tail',{**args,'path':'alias.log'})['isError'])
+        (self.root/'ckpt'/'slots').mkdir(parents=True)
+        (self.root/'ckpt'/'slots'/'one.json').write_text('{}')
+        (self.root/'ckpt'/'manifest.json').write_text('{}')
+        r=self.tool('research_wsl_checkpoint',{'root':'workspace','path':'ckpt'})
+        self.assertFalse(r['isError'],r)
+        self.assertEqual(r['structuredContent']['slots'],1)
+        self.assertTrue(r['structuredContent']['manifest_exists'])
+        r=self.tool('research_wsl_resources',{'root':'workspace'})
+        self.assertFalse(r['isError'],r)
+        self.assertGreater(r['structuredContent']['disk']['total'],0)
+
     def test_redaction(self):
         from acp_mcp.tools import redact
         txt='Authorization: Bearer secretabc\nAPI_KEY=veryprivate\nsk-12345678901234567890'
