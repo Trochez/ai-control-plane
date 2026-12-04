@@ -1,5 +1,7 @@
 """Locally registered, fixed offline profiles. No caller-defined commands or host mounts."""
 import hashlib
+import base64
+import time
 import json
 import os
 import re
@@ -28,6 +30,8 @@ def profile(cfg, root, name):
     # Only local operator defines all paths and the exact entry point.
     fs=Path(p['rootfs']).resolve(strict=True)
     source=Path(p['input']).resolve(strict=True)
+    if fs.stat().st_uid!=0 or fs.stat().st_mode&0o022:
+        raise PermissionError('Rootfs must be operator-owned and not group/other writable')
     if fs==Path('/') or source==Path('/') or not fs.is_dir() or not source.is_dir():
         raise PermissionError('Dedicated rootfs and curated inputs required')
     if not source.is_relative_to(cfg.roots[root]) or source==cfg.roots[root]:
@@ -89,14 +93,48 @@ def run(cfg,store,root,name):
         proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,
                               start_new_session=True,env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'})
         try:
-            code=proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
+            deadline=time.monotonic()+timeout
+            while True:
+                store.require_grant('research-run',root)
+                remaining=deadline-time.monotonic()
+                if remaining<=0: raise subprocess.TimeoutExpired(argv,timeout)
+                try:
+                    code=proc.wait(timeout=min(1,remaining));break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic()>=deadline:raise
+        except BaseException:
             try: os.killpg(proc.pid,signal.SIGKILL)
             except ProcessLookupError: pass
             proc.wait(timeout=10)
-            raise TimeoutError('Offline profile timed out')
+            raise
+        store.require_grant('research-run',root)
         out.seek(0);err.seek(0)
+        stdout=out.read(MAX_OUTPUT).decode('utf-8','replace')
+        artifact=None
+        if code==0 and p['operation']=='train-offline':
+            # Explicit bounded data-only export, not a writable host mount or pickle loader.
+            lines=stdout.splitlines()
+            exports=[x[len('ACP_ARTIFACT_BASE64:'):] for x in lines if x.startswith('ACP_ARTIFACT_BASE64:')]
+            if len(exports)!=1: raise ValueError('Expected exactly one artifact line')
+            data=base64.b64decode(exports[0],validate=True)
+            if not 1<=len(data)<=512*1024: raise ValueError('Artifact size denied')
+            digest=hashlib.sha256(data).hexdigest()
+            dest=cfg.state_dir/'offline-artifacts'
+            dest.mkdir(mode=0o700,exist_ok=True)
+            if dest.is_symlink() or dest.stat().st_uid!=os.getuid() or dest.stat().st_mode&0o077:
+                raise PermissionError('Private artifact directory required')
+            final=dest/(digest+'.bin')
+            with tempfile.NamedTemporaryFile(dir=dest,delete=False) as f:
+                tmp=Path(f.name);f.write(data);f.flush();os.fsync(f.fileno())
+            try:
+                store.require_grant('research-run',root)
+                try: os.link(tmp,final)
+                except FileExistsError:
+                    if final.is_symlink() or not final.is_file() or hashlib.sha256(final.read_bytes()).hexdigest()!=digest: raise
+            finally: tmp.unlink(missing_ok=True)
+            artifact={'id':final.name,'sha256':digest,'bytes':len(data)}
+            stdout='\n'.join(x for x in lines if not x.startswith('ACP_ARTIFACT_BASE64:'))
         return {'profile':name,'operation':p['operation'],'exit_code':code,
-                'stdout':out.read(MAX_OUTPUT).decode('utf-8','replace'),
+                'stdout':stdout,
                 'stderr':err.read(MAX_OUTPUT).decode('utf-8','replace'),
-                'output_mode':'stdout/stderr only; no persistent model artifact export'}
+                'artifact':artifact,'output_mode':'bounded opaque artifact in private state; never deserialized by gateway'}
