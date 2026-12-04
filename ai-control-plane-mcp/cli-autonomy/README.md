@@ -1,4 +1,8 @@
-# CLI-independent agent autonomy bridge 2.1.0-rc1
+# CLI-independent agent autonomy bridge 2.2.0-rc1
+
+**Gateway 1.1.0-rc2 / 44 combined tools (29 + 15).** Candidate, not a stable release. The authoritative current runbooks are [English](../../README.md) and [Español](../../README.es.md). Follow them for fresh installation, updates, process shutdown, partial recovery, D-drive storage, daily startup, root registration, individual approvals, scoped research grants, optional arbitrary command trust and end-to-end acceptance.
+
+**Candidata, no versión estable.** Los instructivos principales anteriores incluyen instalación desde cero, actualización, detención de procesos, recuperación parcial, almacenamiento en D:, arranque diario, raíces, aprobación individual, permisos de investigación, confianza opcional en comandos arbitrarios y aceptación integral.
 
 ## Optional unrestricted local command trust (gateway 1.1.0-rc2)
 
@@ -40,26 +44,20 @@ For an existing or fresh installation, the installer now deploys the launcher al
 
 `-RequireResearchGrant` checks the selected Windows workspace's existing grant; omit it for read-only legacy startup. It does not grant permissions or verify WSL sandbox authorization. The launcher requires 44 tools by default; `-ExpectedTools 39` or `42` is explicit partial-version compatibility only, not full acceptance. The fresh Windows installer also accepts `-TempDir`. Never infer remote connectivity or sandbox qualification from `LOCAL_READY=PASS` alone. See the local qualification steps below. The path policy rejects Windows rooted/drive-relative/UNC paths and reserved devices; native Windows CI now runs alongside Linux CI.
 
-## Experimental research grants 2.1.0-rc1 / Permisos de investigación experimentales
 
-The feature branch implements local-only persistent, bounded (1–720 h), revocable workspace-specific grants for five new RPC methods: `research_grants` (status), `research_read` (UTF-8 file, 1 MiB limit), `research_write` (SHA256 compare-and-swap or CREATE, 1 MiB limit), `research_binance_spec` (static Binance Data Vision HTTPS URL validation **without downloading**), and `research_process_self` (bridge PID only). Permission state lives in `state_dir/research-policies/<workspace>.json` outside workspaces; the client cannot grant itself permission. Default is deny and expiration/revocation is checked on each call. Forbidden path components include .git, .env, .ssh, .aws and credentials.
+## Research policies / Políticas de investigación
 
-**Security boundary:** No OS sandbox has been qualified here. Arbitrary Pax subprocesses still run with worker OS privileges and therefore the new research grants **must not be interpreted as limitations on Pax execution**. `train-offline` and `python-test` are recognized policy names but their executor fails closed; the download method only validates URL intent and cannot fetch any bytes. Legacy approvals remain unchanged. OS-specific sandboxing (distinct unprivileged account, access control to grant store and other roots, process isolation, network egress blocking with single-host exception for historical downloader, redirect rejection, and resource quotas) is mandatory before enabling actual execution or downloads. Avoid production secrets, live exchange API credentials, trading operations and administrative capabilities in the worker account.
+Windows grants are local-only, persistent, revocable and time-limited (1–720 h). They cover typed operations such as research_read, research_write, research_log_tail and research_checkpoint_status; research_binance_spec validates intent only. The Windows grant does not authorize arbitrary shell or native CLI tools. The WSL gateway provides separately granted research_wsl_offline_run and research_wsl_download, with a locally registered fixed profile or verified archive checksum respectively. Offline profile limits: 600 seconds, 512 KiB opaque artifact, dedicated Bubblewrap rootfs; actual sandbox compatibility must be qualified locally. Download limit: 128 MiB per archive. Long-running isolated durability and real workload acceptance remain pending.
 
-**Actualización:** run `Update-ACP-Research.ps1` from this directory on an installed Windows bridge, with the worker stopped; it runs `test_bridge`, `test_research_policy` and compilation before updating, saves backup, retains config, credentials, provider and tunnel settings, and does not restart any service automatically. Activate/revoke a workspace with the interactive local `bridge.py --config ... grant-research --workspace alias --operations read write --hours 24` / `revoke-research --workspace alias` commands. Never put grant activation behind an MCP tool. After restart perform full live acceptance; unit tests are not evidence of end-to-end operation.
-
-**Acceptance blockers:** real restricted Python execution, real restricted Binance download, policy isolation against same-user Pax, local Windows restart persistence and live MCP/Pax Bot_trading acceptance all remain unverified/unimplemented. Do not claim zero manual approvals for legacy commands.
-
-
-Candidate extension of the original ACP MCP. The MCP client and the CLI executor are independent. Any stdio MCP client may connect; the worker uses local command templates, not a hardcoded model or provider. The original 24 tools and all their approval checks are forwarded unchanged. Six additional tools use a separate, explicitly enabled local workspace policy: agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued. A one-time local activation is required. No remote call can change the policy or auto-approve a legacy command.
+Las concesiones Windows son locales, persistentes, revocables y temporales. No autorizan comandos arbitrarios ni herramientas nativas del CLI. WSL usa concesiones independientes para ejecución offline y descarga histórica. Consulta los README principales para cualificar Bubblewrap, conceder permisos, probar diez rondas y verificar persistencia. La confianza opcional en comandos arbitrarios no sustituye el aislamiento; no está activada por defecto.
 
 ## Windows installation / Instalación Windows
 
-Run from this directory in PowerShell with the existing Windows user, not as Administrator. Read and review the source and policy first. Start with an isolated workspace under LOCALAPPDATA, not the production repository. Install with:
+Run from this directory in PowerShell with the existing Windows user, not as Administrator. Read and review the source and policy first. Start with an isolated workspace on D: (or another operator-selected drive), not the production repository. Install with:
 
-    $Workspace = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Test'
+    $Workspace = 'D:\ACP-CLI-Test'
     New-Item -ItemType Directory -Force -Path $Workspace
-    .\install.ps1 -Workspace $Workspace -DefaultAdapter pax -EnableAutonomousAgents
+    .\install.ps1 -Workspace $Workspace -DefaultAdapter pax -TempDir 'D:\ACP-Temp' -EnableAutonomousAgents
 
 The install checks the legacy WSL MCP and runs unit tests plus stdio tool discovery. It copies the bridge outside the exposed workspaces. It does not change the active tunnel. Start the worker in its own terminal:
 
@@ -69,7 +67,7 @@ Stop only the existing tunnel client with Ctrl+C in its original terminal, then 
 
     & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\start-tunnel.ps1"
 
-Refresh the existing ChatGPT plugin tools. Expect 35 tools (24 base + 6 agent + 5 research). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile pax-nvidia. No original profile is overwritten.
+Refresh the existing ChatGPT plugin tools. Expect 44 tools (29 gateway + 15 bridge). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile pax-nvidia. No original profile is overwritten.
 
 ## Adapter and client configuration / Configuración
 
@@ -81,8 +79,8 @@ agent_submit(workspace, prompt, idempotency_key, session_id?, adapter?) returns 
 
 ## Security / Seguridad
 
-A workspace path is not an operating-system sandbox. The local agent can use its enabled tools with the worker account's privileges; use least privilege and a real CLI sandbox or separate account where appropriate. Do not grant unrestricted administrative execution. Legacy run_command, SSH, deletion, Docker and plan execution retain exact local approval. Do not enable roots containing this code, config or queue. Keep tunnel credentials in the tunnel process environment; CONTROL_PLANE_* is removed from worker child processes. Output redaction is best-effort, not a secret boundary. No automatic retries of interrupted work. Review state retention and access permissions on the local machine. Initial target uses only an isolated test workspace; production workspaces require explicit local configuration.
+A workspace path is not an operating-system sandbox. The local agent can use its enabled tools with the worker account's privileges; use least privilege and a real CLI sandbox or separate account where appropriate. Do not grant unrestricted administrative execution. SSH, deletion, Docker and plan execution retain exact local approval. run_command does too by default; the explicit local trust opt-in above is the sole exception and is not an OS isolation boundary. Do not enable roots containing this code, config or queue. Keep tunnel credentials in the tunnel process environment; CONTROL_PLANE_* is removed from worker child processes. Output redaction is best-effort, not a secret boundary. No automatic retries of interrupted work. Review state retention and access permissions on the local machine. Initial target uses only an isolated test workspace; production workspaces require explicit local configuration.
 
 ## Qualification
 
-python -m unittest -v test_bridge exercises queue, real local mock subprocess, adapter rendering, synthetic Codex JSONL, session mapping, recovery and discovery composition. No live model or Windows claims are made by these tests. Live acceptance: agent_info reports worker alive; submit a unique nonce, poll terminal status, resume the same session without resending nonce, verify idempotency, then repeat for Codex if configured. Test both MCP clients independently. A successful discovery is not evidence of inference or actual session continuity.
+python -m unittest -v test_bridge exercises queue, real local mock subprocess, adapter rendering, synthetic Codex JSONL, session mapping, recovery and discovery composition. Native Windows and Linux CI run Python 3.11–3.13 tests and Windows PowerShell syntax validation. These tests do not prove live inference or local sandbox qualification. Live acceptance: agent_info reports worker alive; submit a unique nonce, poll terminal status, resume the same session without resending nonce, verify idempotency, then repeat for Codex if configured. Test both MCP clients independently. A successful discovery is not evidence of inference or actual session continuity.
