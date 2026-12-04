@@ -33,6 +33,14 @@ wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp adm
 & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research
 ```
 
+After qualification and local grants, run the actual synthetic acceptance before restart and again afterward (the second run verifies the existing archive rather than fetching it again):
+
+```powershell
+wsl -d Ubuntu -u acpmcp --cd /opt/acp-mcp/ai-control-plane-mcp --exec /opt/acp-mcp/ai-control-plane-mcp/.venv/bin/python -m acp_mcp.research_acceptance --root p3r_research --live-download
+```
+
+Require `LOCAL_FIXTURE_ACCEPTANCE=PASS`, ten successful rounds and zero new legacy approvals. This is a local protocol test, not a remote ChatGPT/Pax test.
+
 Run qualification from an interactive terminal; the module may require changing working directory to the installed gateway first (see CLI wrapper PYTHONPATH). Type AUTHORIZE locally at each prompt. If qualification fails, stop: do not weaken the sandbox. Check `research_wsl_offline_run` with profiles `acp-isolation-fixture` and `acp-training-fixture`. Downloads require a published SHA256 and are stored privately; no live trading or automatic extraction. For monitoring a path outside configured WSL roots, add only that specific directory to local TOML [roots], never an entire home directory. Prefer typed tools to legacy command approvals. Long-running durable execution, large model export, integrated restart and real workload acceptance remain unqualified; this fixture is not production certification.
 
 ## Research workspace grants — experimental 2.1.0-rc1 branch
