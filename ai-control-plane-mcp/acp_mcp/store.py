@@ -110,7 +110,7 @@ class Store:
 
     def grant(self, scope: str, root: str, ttl: int):
         gid='grant_'+secrets.token_hex(8)
-        expiry=time.time()+max(60,min(ttl,8*3600))
+        expiry=time.time()+max(60,min(ttl,(720 if scope in ('research-run','research-download') else 8)*3600))
         with self.connection() as db:
             db.execute('INSERT INTO grants(id,scope,root,created_at,expires_at) VALUES(?,?,?,?,?)',
                        (gid,scope,root,time.time(),expiry))
