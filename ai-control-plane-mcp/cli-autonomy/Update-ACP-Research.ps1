@@ -5,7 +5,7 @@ param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'))
 $ErrorActionPreference = 'Stop'
 $Source = $PSScriptRoot
 $Config = Join-Path $InstallDir 'config.json'
-$Files = @('bridge.py','research_policy.py','test_bridge.py','test_research_policy.py','README.md')
+$Files = @('bridge.py','research_policy.py','test_bridge.py','test_research_policy.py','probe.py','README.md')
 $Python = (Get-Command python.exe -ErrorAction Stop).Source
 if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) { throw 'Existing bridge config missing: do not install over an unknown setup.' }
 if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'bridge.py') -PathType Leaf)) { throw 'Existing bridge missing.' }
@@ -45,6 +45,8 @@ try {
     }
     & $Python (Join-Path $InstallDir 'bridge.py') --config $Config doctor
     if ($LASTEXITCODE -ne 0) { throw 'Doctor failed after upgrade.' }
+    & $Python (Join-Path $InstallDir 'probe.py') $Config
+    if ($LASTEXITCODE -ne 0) { throw '35-tool MCP discovery failed.' }
 } catch {
     foreach ($file in $Files) {
         $saved=Join-Path $backup $file
