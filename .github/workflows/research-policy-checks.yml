@@ -27,3 +27,18 @@ jobs:
       - name: Gateway tests
         working-directory: ai-control-plane-mcp
         run: python -m unittest discover -s tests -v
+  windows-bridge:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile and test native Windows bridge
+        working-directory: ai-control-plane-mcp/cli-autonomy
+        run: |
+          python -m py_compile bridge.py research_policy.py test_bridge.py test_research_policy.py
+          python -m unittest -v test_bridge test_research_policy
