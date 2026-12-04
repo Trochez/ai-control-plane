@@ -31,6 +31,13 @@ class Store:
                 id TEXT PRIMARY KEY, scope TEXT NOT NULL, root TEXT NOT NULL,
                 created_at REAL NOT NULL, expires_at REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS command_trust (
+                id TEXT PRIMARY KEY, root TEXT NOT NULL, root_path TEXT NOT NULL,
+                created_at REAL NOT NULL, expires_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS trusted_requests (
+                request_id TEXT PRIMARY KEY, trust_id TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL,
                 command TEXT NOT NULL, cwd TEXT NOT NULL, log_path TEXT NOT NULL,
@@ -66,16 +73,60 @@ class Store:
             return [dict(row) for row in db.execute(
                 'SELECT id,at,action,outcome,detail FROM audit ORDER BY id DESC LIMIT ?', (max(1,min(limit,100)),))]
 
-    def request(self, kind: str, args: dict, ttl_seconds: int = 900):
+    def trust_commands(self, roots: dict[str,str], ttl: int):
+        """Called only by the interactive local operator CLI; not a sandbox."""
+        if not roots or type(ttl) is not int or not 60<=ttl<=720*3600:
+            raise ValueError('Invalid trust duration or roots')
+        now=time.time()
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            for root,path in roots.items():
+                db.execute('DELETE FROM command_trust WHERE root=?',(root,))
+                db.execute('INSERT INTO command_trust VALUES (?,?,?,?,?)',
+                           ('trust_'+secrets.token_hex(12),root,path,now,now+ttl))
+            db.commit()
+        self.audit('trust_commands','LOCAL_OPT_IN',{'roots':list(roots),'expires_at':now+ttl})
+        return self.command_trust_status(roots)
+
+    def command_trust_status(self, roots: dict[str,str]):
+        with self.connection() as db:
+            rows=db.execute('SELECT root,root_path,expires_at FROM command_trust WHERE expires_at>?',(time.time(),)).fetchall()
+        return {r['root']:{'active':True,'expires_at':r['expires_at'],'isolated':False}
+                for r in rows if roots.get(r['root'])==r['root_path']}
+
+    def revoke_command_trust(self):
+        with self.connection() as db:
+            count=db.execute('DELETE FROM command_trust').rowcount
+        self.audit('trust_commands','REVOKED',{'count':count})
+        return count
+
+    def request(self, kind: str, args: dict, ttl_seconds: int = 900, *, trusted_root_path: str|None=None):
         request_id = 'req_' + secrets.token_hex(9)
         payload = stable_json(args)
         digest = hashlib.sha256(f'{kind}:{payload}'.encode()).hexdigest()
+        now=time.time()
         with self.connection() as db:
-            db.execute('INSERT INTO approvals(id,kind,arguments,digest,state,created_at,expires_at) VALUES(?,?,?,?,?,?,?)',
-                       (request_id,kind,payload,digest,'PENDING',time.time(),time.time()+min(ttl_seconds,3600)))
-        self.audit('request_action','PENDING',{'kind':kind,'request_id':request_id})
-        return {'request_id':request_id,'action':kind,'state':'PENDING',
-                'fingerprint':digest[:16], 'approve_locally':f'acp-mcp admin approve {request_id}'}
+            db.execute('BEGIN IMMEDIATE')
+            trust=None
+            if kind=='run_command' and trusted_root_path is not None:
+                trust=db.execute('SELECT id,expires_at FROM command_trust WHERE root=? AND root_path=? AND expires_at>? ORDER BY expires_at DESC LIMIT 1',
+                                 (args['root'],trusted_root_path,now)).fetchone()
+            state='APPROVED' if trust else 'PENDING'
+            expiry=now+min(ttl_seconds,3600)
+            if trust: expiry=min(expiry,trust['expires_at'])
+            db.execute('INSERT INTO approvals(id,kind,arguments,digest,state,created_at,expires_at,approved_at) VALUES(?,?,?,?,?,?,?,?)',
+                       (request_id,kind,payload,digest,state,now,expiry,now if trust else None))
+            if trust:
+                db.execute('INSERT INTO trusted_requests VALUES (?,?)',(request_id,trust['id']))
+            db.commit()
+        self.audit('request_action','LOCAL_TRUST' if trust else 'PENDING',{'kind':kind,'request_id':request_id})
+        result={'request_id':request_id,'action':kind,'state':state,'fingerprint':digest[:16]}
+        if trust:
+            result.update({'authorization':'persistent_local_command_trust','isolated':False,
+                           'next':'Call execute_action with the exact same action and arguments; no per-request terminal approval'})
+        else:
+            result['approve_locally']=f'acp-mcp admin approve {request_id}'
+        return result
 
     def pending(self):
         with self.connection() as db:
@@ -97,13 +148,19 @@ class Store:
             db.commit()
         self.audit('approve','APPROVED',{'id':request_id,'kind':row['kind']})
 
-    def consume(self, request_id: str, kind: str, args: dict):
+    def consume(self, request_id: str, kind: str, args: dict, *, trusted_root_path: str|None=None):
         digest = hashlib.sha256(f'{kind}:{stable_json(args)}'.encode()).hexdigest()
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT * FROM approvals WHERE id=?',(request_id,)).fetchone()
             if not row or row['state']!='APPROVED' or row['expires_at']<time.time() or not secrets.compare_digest(row['digest'],digest):
                 db.rollback(); raise PermissionError('Requires an exact, unused local approval matching all arguments')
+            linked=db.execute('SELECT trust_id FROM trusted_requests WHERE request_id=?',(request_id,)).fetchone()
+            if linked:
+                trust=db.execute('SELECT id FROM command_trust WHERE id=? AND root=? AND root_path=? AND expires_at>?',
+                                 (linked['trust_id'],args.get('root'),trusted_root_path,time.time())).fetchone()
+                if kind!='run_command' or not trust:
+                    db.rollback(); raise PermissionError('Persistent local command trust revoked, expired or root changed')
             db.execute('UPDATE approvals SET state=? WHERE id=?',('CONSUMED',request_id))
             db.commit()
         self.audit('consume_approval','OK',{'id':request_id,'kind':kind})
@@ -126,7 +183,10 @@ class Store:
 
     def revoke_grants(self):
         with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
             count=db.execute('DELETE FROM grants').rowcount
+            count+=db.execute('DELETE FROM command_trust').rowcount
+            db.commit()
         self.audit('revoke_grants','OK',{'count':count})
         return count
 
