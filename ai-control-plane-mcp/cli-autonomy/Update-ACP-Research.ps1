@@ -23,7 +23,7 @@ try {
 } finally { Pop-Location }
 $workers = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
     $_.CommandLine -and $_.CommandLine.IndexOf((Join-Path $InstallDir 'bridge.py'),[StringComparison]::OrdinalIgnoreCase) -ge 0 -and
-    $_.CommandLine -match '\\b(worker|serve)\\b'
+    $_.CommandLine -match '\b(worker|serve)\b'
 })
 if ($workers.Count -ne 0) {
     throw 'ACP bridge/worker is running: stop those processes intentionally, leave the tunnel profile intact, then rerun upgrade.'
