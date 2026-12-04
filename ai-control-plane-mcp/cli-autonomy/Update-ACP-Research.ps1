@@ -16,6 +16,11 @@ if ($TempDir) {
     New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
     $env:TEMP=$TempDir; $env:TMP=$TempDir
 }
+# Do not copy a malformed launcher into the active runtime.
+$tokens = $null
+$parseErrors = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Source 'Start-ACP-OneShot.ps1'), [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count -gt 0) { throw ('Launcher syntax failed: ' + ($parseErrors -join '; ')) }
 $env:PYTHONUTF8='1'
 $env:PYTHONIOENCODING='utf-8'
 Push-Location $Source
