@@ -5,16 +5,23 @@
 **No es una versión estable.** Las instrucciones 2.1.0 de abajo son históricas. Finaliza los trabajos activos y detén el worker y su túnel ACP (mantén OmniRoute). Utiliza un checkout revisado de la rama, PowerShell normal y el gateway Ubuntu/acpmcp existente.
 
 ```powershell
-$Repo = Join-Path $env:LOCALAPPDATA 'ACP-Research-Source'
+$ErrorActionPreference = 'Stop'
+$Root = 'D:\works\ai-control-plane'
+$Repo = Join-Path $Root '.acp-research-source'
 $Branch = 'feat/workspace-research-policy-v2'
+$BackupDir = 'D:\ACP-Research-Backups'
 if (!(Test-Path "$Repo\.git")) {
-    git clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+    git -c core.autocrlf=false clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
 } else {
-    git -C $Repo pull --ff-only origin $Branch
+    $Current = git -C $Repo branch --show-current
+    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
+    git -C $Repo -c core.autocrlf=false pull --ff-only origin $Branch
 }
 if ($LASTEXITCODE -ne 0) { throw 'Git failed' }
-& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1"
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir $BackupDir
 ```
+
+Esto conserva el checkout de actualización y el nuevo respaldo Windows en D:, sin cambiar la rama del repositorio de trabajo existente. `.gitattributes` fuerza LF en Bash y el actualizador normaliza CRLF existentes. El runtime Windows instalado, perfil del túnel y distribución WSL conservan sus ubicaciones; esto no migra el runtime ni el VHD. Mantén privado el directorio de respaldos y fuera de las raíces MCP. Tras una actualización exitosa, elimina el antiguo checkout `%LOCALAPPDATA%\ACP-Research-Source` únicamente si no tiene cambios locales ni commits sin publicar. No elimines el runtime activo, configuración, estado o perfil del túnel.
 
 El actualizador prueba ambas capas y conserva configuración y estado. Cada capa respalda sus archivos; el rollback entre capas no es atómico. Exige `COORDINATED_UPGRADE=PASS` y 44 herramientas descubiertas. Instala localmente los requisitos de sandbox como root de WSL si faltan; no reduzcas la seguridad del kernel para forzar un PASS:
 
