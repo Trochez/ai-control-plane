@@ -44,7 +44,7 @@ def check(config, workspace, operation, relative=None):
     if not isinstance(p.get("operations"),list) or set(p["operations"])-OPERATIONS or operation not in p["operations"]:
         raise PermissionError("Operation not granted")
     if relative is None: return p
-    if not isinstance(relative,str) or not relative or len(relative)>4096 or "\\\\" in relative or "\\x00" in relative:
+    if not isinstance(relative,str) or not relative or len(relative)>4096 or chr(92) in relative or chr(0) in relative:
         raise PermissionError("Invalid path")
     part=Path(relative)
     if part.is_absolute() or any(v in (".","..") or v.lower() in PROTECTED for v in part.parts):
@@ -57,7 +57,7 @@ def grants(config):
     out={}
     for w in config["workspaces"]:
         try:
-            p=check(config,w,"read")
+            p=check(config,w, next(iter(json.loads(_policy_path(config,w).read_text(encoding="utf-8")).get("operations",[])), ""))
             out[w]={"active":True,"operations":p["operations"],"expires_at":p["expires_at"]}
         except (ValueError, OSError, PermissionError, KeyError):
             out[w]={"active":False}
