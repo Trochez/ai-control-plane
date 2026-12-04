@@ -36,8 +36,8 @@ class Test(unittest.TestCase):
         self.assertEqual(render(self.c["adapters"]["codex"],{"prompt":"hi","session":"one","native_id":"abc"}),[sys.executable,"abc","hi"])
     def test_proxy(self):
         class L:
-            def call(self,r): return {"result":{"tools":[{"name":"legacy"+str(i)} for i in range(27)]}}
-        self.assertEqual(len(dispatch(self.q,L(),{"method":"tools/list","id":1})["result"]["tools"]),42)
+            def call(self,r): return {"result":{"tools":[{"name":"legacy"+str(i)} for i in range(29)]}}
+        self.assertEqual(len(dispatch(self.q,L(),{"method":"tools/list","id":1})["result"]["tools"]),44)
         self.assertEqual(len(TOOLS),15)
     def test_local_config(self):
         p=Path(self.t.name)/"config.json"; p.write_text(json.dumps(self.c)); self.assertEqual(load(p)["default_adapter"],"pax")
