@@ -214,11 +214,16 @@ Expected doctor result pass (optional Codex plugin SKIP is acceptable). Ensure t
 
 Start the configured provider if it is local, e.g. Omniroute. It is not installed or started by this repository. Use a regular PowerShell from any directory. The first command works for the initial test workspace, the second illustrates a previously registered workspace and optional TCP check; choose one, not both.
 
+**Recommended daily command (Windows 10/11 + WSL2, after installation and configuration):**
+
 ```powershell
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test
-# For a registered project using local Omniroute on port 20128:
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading -ProviderPort 20128
+# Test workspace, with any provider configured in the CLI:
+$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test
+# Example: registered bot_trading workspace and local Omniroute on port 20128:
+$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading -ProviderPort 20128
 ```
+
+On any supported Windows PC, replace `bot_trading` with the alias registered during installation; use the actual local provider port or omit `-ProviderPort` for other providers. No need to open Pax manually or pin a model. Ensure the tunnel key is loaded and tunnel-client is on PATH. Execution via `agent_submit` is autonomous when the local policy is enabled; native CLI permissions still apply. The launcher has no `-AutoApprove` or `-Yolo` option, and legacy operations retain local approval. Universal approval and native macOS/Linux compatibility are not guaranteed.
 
 
 The launcher uses the installed scripts, sets UTF-8, checks paths, adapter executable, runtime-key presence, doctor and optional provider TCP. It starts separate worker and tunnel consoles only when needed. Keep them open. It never terminates existing processes or edits policy, and cannot verify an existing tunnel's profile or a running worker's environment. LOCAL_READY=PASS means local checks passed, not remote authentication or inference; REMOTE_ACCEPTANCE=PENDING is intentional. On failure inspect the relevant console. If PowerShell blocks a downloaded script, verify its origin and follow your organization's approved execution policy rather than disabling controls.
