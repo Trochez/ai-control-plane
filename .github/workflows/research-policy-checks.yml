@@ -4,7 +4,7 @@ on:
     branches: [feat/workspace-research-policy-v2]
   pull_request:
     paths:
-      - "ai-control-plane-mcp/cli-autonomy/**"
+      - "ai-control-plane-mcp/**"
       - ".github/workflows/research-policy-checks.yml"
 permissions:
   contents: read
@@ -24,3 +24,6 @@ jobs:
         run: |
           python -m py_compile bridge.py research_policy.py test_bridge.py test_research_policy.py
           python -m unittest -v test_bridge test_research_policy
+      - name: Gateway tests
+        working-directory: ai-control-plane-mcp
+        run: python -m unittest discover -s tests -v
