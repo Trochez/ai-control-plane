@@ -8,6 +8,14 @@ param(
  [switch]$EnableAutonomousAgents
 )
 $ErrorActionPreference='Stop'
+# Fail before any installation changes if a shipped PowerShell script is malformed.
+foreach ($name in @('install.ps1','Update-ACP-Research.ps1','Update-ACP-22-OneShot.ps1','Start-ACP-OneShot.ps1','start-worker.ps1','start-tunnel.ps1')) {
+    $tokens = $null
+    $parseErrors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $name), [ref]$tokens, [ref]$parseErrors)
+    if ($parseErrors.Count -gt 0) { throw ($name + ': ' + ($parseErrors -join '; ')) }
+}
+Write-Host 'POWERSHELL_PREFLIGHT=PASS'
 $env:PYTHONUTF8='1'
 $env:PYTHONIOENCODING='utf-8'
 if ($TempDir) {
