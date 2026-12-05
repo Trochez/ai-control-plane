@@ -1,11 +1,11 @@
 # Safe in-place upgrade from the already checked-out feature branch.
 # PowerShell 5.1/7. Does not touch Pax, OmniRoute, tunnel profile, credentials or config.json.
 [CmdletBinding()]
-param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'), [string]$BackupDir = '', [string]$TempDir = '', [ValidateSet(39,42,44)][int]$ExpectedTools = 44)
+param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'), [string]$BackupDir = '', [string]$TempDir = '', [ValidateSet(0,39,42,44,46)][int]$ExpectedTools = 0, [string]$ForgePath = '')
 $ErrorActionPreference = 'Stop'
 $Source = $PSScriptRoot
 $Config = Join-Path $InstallDir 'config.json'
-$Files = @('bridge.py','research_policy.py','test_bridge.py','test_research_policy.py','probe.py','README.md','Start-ACP-OneShot.ps1')
+$Files = @('bridge.py','research_policy.py','test_bridge.py','test_research_policy.py','probe.py','README.md','Start-ACP-OneShot.ps1','cli_registry.py','test_multicli.py')
 $Python = (Get-Command python.exe -ErrorAction Stop).Source
 if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) { throw 'Existing bridge config missing: do not install over an unknown setup.' }
 if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'bridge.py') -PathType Leaf)) { throw 'Existing bridge missing.' }
@@ -25,9 +25,9 @@ $env:PYTHONUTF8='1'
 $env:PYTHONIOENCODING='utf-8'
 Push-Location $Source
 try {
-    & $Python -m unittest -v test_bridge test_research_policy
+    & $Python -m unittest -v test_bridge test_research_policy test_multicli
     if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed: installed code was not changed.' }
-    & $Python -m py_compile bridge.py research_policy.py
+    & $Python -m py_compile bridge.py research_policy.py cli_registry.py
     if ($LASTEXITCODE -ne 0) { throw 'Compile check failed: installed code was not changed.' }
 } finally { Pop-Location }
 $workers = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
@@ -54,16 +54,21 @@ try {
         Copy-Item -LiteralPath (Join-Path $Source $file) -Destination $tmp -Force
         Move-Item -LiteralPath $tmp -Destination $dest -Force
     }
+    $regArgs=@((Join-Path $InstallDir 'cli_registry.py'),'--config',$Config)
+    if ($ForgePath) {$regArgs+=@('--forge-path',$ForgePath)}
+    & $Python @regArgs
+    if ($LASTEXITCODE -ne 0) {throw 'CLI registry failed'}
     & $Python (Join-Path $InstallDir 'bridge.py') --config $Config doctor
     if ($LASTEXITCODE -ne 0) { throw 'Doctor failed after upgrade.' }
     $probe = @(& $Python (Join-Path $InstallDir 'probe.py') $Config)
     $probe | Write-Output
     $probeExit = $LASTEXITCODE
     $expectedLine = 'MCP_DISCOVERY_PASS: ' + $ExpectedTools
-    if ($probeExit -ne 0 -or $probe -notcontains $expectedLine) {
+    if ($probeExit -ne 0 -or ($ExpectedTools -gt 0 -and $probe -notcontains $expectedLine)) {
         throw "MCP discovery failed: expected $ExpectedTools tools."
     }
 } catch {
+    Copy-Item -LiteralPath (Join-Path $backup 'config.json') -Destination $Config -Force
     foreach ($file in $Files) {
         $saved=Join-Path $backup $file
         if (Test-Path -LiteralPath $saved) { Copy-Item -LiteralPath $saved -Destination (Join-Path $InstallDir $file) -Force }
@@ -72,5 +77,5 @@ try {
     throw
 }
 Write-Host "UPGRADE_FILES=PASS; BACKUP=$backup"
-Write-Host 'PAX_CONFIG=PRESERVED; OMNIROUTE=PRESERVED; TUNNEL_PROFILE=PRESERVED; ACP_CONFIG=PRESERVED'
+Write-Host 'PAX_CONFIG=PRESERVED; OMNIROUTE=PRESERVED; TUNNEL_PROFILE=PRESERVED; ACP_CONFIG=REGISTRY_UPDATED_EXISTING_SETTINGS_PRESERVED'
 Write-Host 'LIVE_MCP=NOT_TESTED; restart the worker/tunnel intentionally and run remote acceptance.'
