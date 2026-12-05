@@ -1,0 +1,26 @@
+name: SSH read profile checks
+on:
+  push:
+    branches: [feat/p3r-ssh-read-profiles]
+  pull_request:
+    paths:
+      - 'ai-control-plane-mcp/**'
+      - '.github/workflows/ssh-read-profile-checks.yml'
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile and test without SSH network
+        working-directory: ai-control-plane-mcp
+        run: |
+          python -m compileall -q acp_mcp tests
+          python -m unittest discover -s tests -v
