@@ -1,4 +1,4 @@
-# CLI-independent agent autonomy bridge 2.1.0-rc1
+# CLI-independent agent autonomy bridge 2.3.0-rc1
 
 ## Windows host CLI routing (Multi-CLI 2.3.0-rc1)
 
@@ -34,7 +34,57 @@ Submit a new job using `agent_submit(workspace, prompt, idempotency_key)` withou
 
 Run from the source directory: `python -m unittest -v test_bridge test_research_policy test_multicli`. Use `python accept_multicli.py --forge-path <actual-exe>` for a disposable native offline start/resume test; add `--live` for a provider inference test (may consume your configured quota). After restart inspect `agent_info`, submit a unique read-only prompt in workspace `test`, poll `agent_status` / `agent_result`, and confirm the adapter and native completion. Check the saved backup before any manual rollback. The tunnel profile name `pax-nvidia` is a transport identifier, not the chosen execution CLI. Existing authorization policies and production workspaces remain unchanged.
 
-Release qualification: 27 tests passed in WSL and native Windows, Forge offline start/resume passed, live native Forge inference failed due to configured provider HTTP 402/429/400. Live acceptance after installing the release is still required.
+See the dated installed-host acceptance below; initial provider failures are retained in the evidence.
+
+### Verified host acceptance — 2026-12-05
+
+- Native Windows and WSL regression: 27/27 each; four PowerShell scripts parsed. Native Forge offline start/resume: PASS.
+- Installed Windows bridge 2.3.0-rc1 + existing WSL gateway 1.1.0-rc3: 46 combined tools (31 gateway + 15 bridge); remote server_info, agent_info, list_roots, agent_list_jobs: PASS. Existing roots, grants, queue and sessions were preserved.
+- Fresh remote Forge job: SUCCEEDED, exit 0, exact nonce returned in 4.66 s. Live resume: FAILED (provider HTTP 429/400); the audit confirmed automatic Forge → Pax fallback, without replaying the failed job. Local hot selection Pax → Forge was then verified remotely; worker alive. The provider remains intermittent; earlier inference also returned HTTP 402. Do not claim live resume or production certification.
+- Startup initially misread a stale heartbeat as a live worker. The [launcher fix](https://github.com/Trochez/ai-control-plane/commit/285c5feedf2a9f8159a9919c29285b66ac291474) is installed on the tested host: it checks the actual worker process, normalizes path separators, and waits beyond the old heartbeat TTL before accepting a newly started worker. Full cold reboot of the patched launcher has not yet been demonstrated.
+
+### Troubleshooting and operating contract
+
+`agent_info.default_adapter` is the effective persistent selection; `configured_default` is only the original configuration fallback. `available_adapters` means executable presence, not model health. A provider failure can move the active selection to Pax; run the selection command again to prefer Forge. A failed session cannot be resumed automatically. Start a new session with a new idempotency key after inspecting any side effects. Do not pass a hardcoded `adapter: pax` in directors or automation if the operator selected Forge. The Windows worker runs the selected CLI, while direct infrastructure tools (SSH, reads, Git, legacy command execution) remain independent of that CLI. Model/permission settings, including any internal Forge CLI bridges, remain native to each CLI.
+
+If the tunnel is reachable but `worker_alive=false`, check the actual ACP worker process and start only the missing worker in a local console (not a second tunnel):
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+& "$Base\Start-ACP-OneShot.ps1" -Workspace test
+```
+
+Use the corrected launcher. Keep the worker console open; do not kill unrelated Python processes or delete the queue database/lock. An existing recovery block (e.g. `ai_control_plane`) is not cleared by changing CLI. Inspect orphan processes, effects and job history first; then stop the worker and use the documented local `ack-recovery` for that workspace only. A research grant being inactive does not prevent an already authorized autonomous agent job; typed research tools still require their own grants. Arbitrary command trust and SSH read grants remain separate local policies; CLI selection does not grant or extend them.
+
+Discovery defaults to a recognized count (39/42/44/46); for the tested rc3 gateway require `-ExpectedTools 46`. With the rc2 gateway in this source branch, expect 44 (29+15); 39/42 are older partial variants. Do not downgrade an installed rc3 gateway merely to update the Windows bridge. Fresh Windows setup of this branch must use its own compatible gateway source. The SSH profile extension is separately maintained on `feat/p3r-ssh-read-profiles`; the branches diverge, and this documentation update does not merge or replace either gateway.
+
+
+### Aceptación verificada del host — 5 de diciembre de 2026
+
+- Regresión Windows nativo y WSL: 27/27 en cada uno; cuatro scripts PowerShell validados sintácticamente. Inicio/reanudación offline con Forge nativo: PASS.
+- Bridge Windows 2.3.0-rc1 instalado + gateway WSL 1.1.0-rc3 existente: 46 herramientas combinadas (31 gateway + 15 bridge); server_info, agent_info, list_roots y agent_list_jobs remotos: PASS. Se conservaron raíces, permisos, cola y sesiones.
+- Trabajo remoto nuevo Forge: SUCCEEDED, salida 0, nonce exacto en 4,66 s. Reanudación real: FAILED (HTTP 429/400 del proveedor); la auditoría confirmó fallback Forge → Pax sin repetir el trabajo fallido. Después se verificó remotamente la selección en caliente Pax → Forge con worker activo. El proveedor sigue siendo intermitente; antes también devolvió HTTP 402. No se certifica la reanudación real ni producción.
+- El primer arranque confundió un heartbeat anterior con un worker vivo. La [corrección del iniciador](https://github.com/Trochez/ai-control-plane/commit/285c5feedf2a9f8159a9919c29285b66ac291474) quedó instalada en el host probado: comprueba el proceso real, normaliza separadores de ruta y exige un heartbeat posterior al vencimiento del anterior. Falta demostrar un apagado/reinicio completo con el iniciador corregido.
+
+### Diagnóstico y reglas de operación
+
+`agent_info.default_adapter` es la selección efectiva persistente; `configured_default` es solo la configuración original de respaldo. `available_adapters` indica presencia de ejecutables, no salud del modelo. Un fallo del proveedor puede seleccionar Pax; vuelve a ejecutar el selector para preferir Forge. Una sesión fallida no se reanuda automáticamente. Tras inspeccionar los posibles efectos, inicia sesión nueva con otra clave de idempotencia. No fuerces `adapter: pax` en directores o automatizaciones si se seleccionó Forge. El worker Windows ejecuta el CLI elegido; las herramientas directas de infraestructura (SSH, lecturas, Git, comandos legacy) siguen siendo independientes del CLI. Modelos, permisos y posibles puentes internos de Forge conservan su configuración nativa.
+
+Si el túnel responde pero `worker_alive=false`, comprueba el proceso real y arranca únicamente el worker faltante desde una consola local (no un segundo túnel):
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+& "$Base\Start-ACP-OneShot.ps1" -Workspace test
+```
+
+Usa el iniciador corregido. Mantén abierta la consola del worker; no mates procesos Python ajenos ni borres la base de datos/lock de la cola. Cambiar el CLI no elimina bloqueos de recuperación existentes (p. ej. `ai_control_plane`). Inspecciona procesos huérfanos, efectos e historial; luego detén el worker y usa el `ack-recovery` local documentado solo para ese workspace. Un permiso de investigación inactivo no impide los trabajos autónomos ya autorizados; las herramientas tipadas mantienen sus propios permisos. La confianza en comandos arbitrarios y las concesiones SSH de lectura siguen siendo políticas locales independientes: seleccionar un CLI no las concede ni amplía.
+
+Por defecto se acepta un conteo reconocido (39/42/44/46); con el gateway rc3 probado exige `-ExpectedTools 46`. Con el gateway rc2 de esta rama fuente espera 44 (29+15); 39/42 son variantes parciales anteriores. No reviertas un gateway rc3 ya instalado por actualizar el bridge Windows. Una instalación nueva debe utilizar el gateway compatible de esta rama. La extensión de perfiles SSH se mantiene por separado en `feat/p3r-ssh-read-profiles`; las ramas divergen y esta actualización de documentación no fusiona ni sustituye los gateways.
+
 
 ## Enrutamiento Multi-CLI del host Windows (2.3.0-rc1)
 
@@ -70,7 +120,7 @@ Envía trabajos nuevos con `agent_submit(workspace, prompt, idempotency_key)` si
 
 Desde el código fuente ejecuta `python -m unittest -v test_bridge test_research_policy test_multicli`. Usa `python accept_multicli.py --forge-path <ejecutable-real>` para una prueba offline nativa de inicio/reanudación aislada; añade `--live` para probar inferencia con el proveedor (puede consumir cuota). Tras reiniciar consulta `agent_info`, envía una instrucción única de solo lectura al workspace `test`, consulta `agent_status` / `agent_result` y verifica adaptador y finalización. Revisa el respaldo guardado antes de revertir. El nombre de perfil de túnel `pax-nvidia` identifica el transporte, no el CLI de ejecución. Los permisos existentes y workspaces de producción se mantienen.
 
-Validación de esta versión: 27 pruebas exitosas tanto en WSL como en Windows nativo; inicio/reanudación offline con Forge exitosos; inferencia real fallida por HTTP 402/429/400 del proveedor configurado. Falta la aceptación del bridge instalado tras actualizar.
+Consulta la aceptación fechada del host instalado; los fallos iniciales del proveedor se conservan como evidencia.
 
 
 ## Optional unrestricted local command trust (gateway 1.1.0-rc2)
@@ -92,7 +142,7 @@ wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp adm
 
 Director: prefer typed `research_wsl_*` operations. When `request_action` returns `state=APPROVED` and `authorization=persistent_local_command_trust`, call `execute_action` with the same request ID and exact arguments; do not ask the operator to run `admin approve`. If `PENDING`, stop or use the typed alternative; never infer authority. Expiry/revocation and root binding are checked again when consuming a trusted request. The other explicit action types keep their individual approval flow. This is not durable isolated research execution and does not qualify the sandbox.
 
-## Updated OneShot workflow (2.2.0-rc1)
+## Historical OneShot workflow (2.2.0-rc1 — do not use for Multi-CLI upgrades)
 
 For the existing Windows installation, use a reviewed checkout on the preferred drive. For example, after draining active jobs and stopping the ACP worker and tunnel:
 
@@ -111,7 +161,7 @@ For an existing or fresh installation, the installer now deploys the launcher al
 & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research -TempDir 'D:\ACP-Temp' -RequireResearchGrant
 ```
 
-`-RequireResearchGrant` checks the selected Windows workspace's existing grant; omit it for read-only legacy startup. It does not grant permissions or verify WSL sandbox authorization. The launcher requires 44 tools by default; `-ExpectedTools 39` or `42` is explicit partial-version compatibility only, not full acceptance. The fresh Windows installer also accepts `-TempDir`. Never infer remote connectivity or sandbox qualification from `LOCAL_READY=PASS` alone. See the local qualification steps below. The path policy rejects Windows rooted/drive-relative/UNC paths and reserved devices; native Windows CI now runs alongside Linux CI.
+`-RequireResearchGrant` checks the selected Windows workspace's existing grant; omit it for read-only legacy startup. It does not grant permissions or verify WSL sandbox authorization. For the historical rc2 workflow, 44 tools are required. In Multi-CLI 2.3, the default is automatic recognized-count discovery; specify 46 for the tested rc3 gateway. The fresh Windows installer also accepts `-TempDir`. Never infer remote connectivity or sandbox qualification from `LOCAL_READY=PASS` alone. See the local qualification steps below. The path policy rejects Windows rooted/drive-relative/UNC paths and reserved devices; native Windows CI now runs alongside Linux CI.
 
 ## Experimental research grants 2.1.0-rc1 / Permisos de investigación experimentales
 
