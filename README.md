@@ -34,7 +34,32 @@ Submit a new job using `agent_submit(workspace, prompt, idempotency_key)` withou
 
 Run from the source directory: `python -m unittest -v test_bridge test_research_policy test_multicli`. Use `python accept_multicli.py --forge-path <actual-exe>` for a disposable native offline start/resume test; add `--live` for a provider inference test (may consume your configured quota). After restart inspect `agent_info`, submit a unique read-only prompt in workspace `test`, poll `agent_status` / `agent_result`, and confirm the adapter and native completion. Check the saved backup before any manual rollback. The tunnel profile name `pax-nvidia` is a transport identifier, not the chosen execution CLI. Existing authorization policies and production workspaces remain unchanged.
 
-Release qualification: 27 tests passed in WSL and native Windows, Forge offline start/resume passed, live native Forge inference failed due to configured provider HTTP 402/429/400. Live acceptance after installing the release is still required.
+See the dated installed-host acceptance below; initial provider failures are retained in the evidence.
+
+
+### Verified host acceptance — 2026-12-05
+
+- Native Windows and WSL regression: 27/27 each; four PowerShell scripts parsed. Native Forge offline start/resume: PASS.
+- Installed Windows bridge 2.3.0-rc1 + existing WSL gateway 1.1.0-rc3: 46 combined tools (31 gateway + 15 bridge); remote server_info, agent_info, list_roots, agent_list_jobs: PASS. Existing roots, grants, queue and sessions were preserved.
+- Fresh remote Forge job: SUCCEEDED, exit 0, exact nonce returned in 4.66 s. Live resume: FAILED (provider HTTP 429/400); the audit confirmed automatic Forge → Pax fallback, without replaying the failed job. Local hot selection Pax → Forge was then verified remotely; worker alive. The provider remains intermittent; earlier inference also returned HTTP 402. Do not claim live resume or production certification.
+- Startup initially misread a stale heartbeat as a live worker. The [launcher fix](https://github.com/Trochez/ai-control-plane/commit/285c5feedf2a9f8159a9919c29285b66ac291474) is installed on the tested host: it checks the actual worker process, normalizes path separators, and waits beyond the old heartbeat TTL before accepting a newly started worker. Full cold reboot of the patched launcher has not yet been demonstrated.
+
+### Troubleshooting and operating contract
+
+`agent_info.default_adapter` is the effective persistent selection; `configured_default` is only the original configuration fallback. `available_adapters` means executable presence, not model health. A provider failure can move the active selection to Pax; run the selection command again to prefer Forge. A failed session cannot be resumed automatically. Start a new session with a new idempotency key after inspecting any side effects. Do not pass a hardcoded `adapter: pax` in directors or automation if the operator selected Forge. The Windows worker runs the selected CLI, while direct infrastructure tools (SSH, reads, Git, legacy command execution) remain independent of that CLI. Model/permission settings, including any internal Forge CLI bridges, remain native to each CLI.
+
+If the tunnel is reachable but `worker_alive=false`, check the actual ACP worker process and start only the missing worker in a local console (not a second tunnel):
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+& "$Base\Start-ACP-OneShot.ps1" -Workspace test
+```
+
+Use the corrected launcher. Keep the worker console open; do not kill unrelated Python processes or delete the queue database/lock. An existing recovery block (e.g. `ai_control_plane`) is not cleared by changing CLI. Inspect orphan processes, effects and job history first; then stop the worker and use the documented local `ack-recovery` for that workspace only. A research grant being inactive does not prevent an already authorized autonomous agent job; typed research tools still require their own grants. Arbitrary command trust and SSH read grants remain separate local policies; CLI selection does not grant or extend them.
+
+Discovery defaults to a recognized count (39/42/44/46); for the tested rc3 gateway require `-ExpectedTools 46`. With the rc2 gateway in this source branch, expect 44 (29+15); 39/42 are older partial variants. Do not downgrade an installed rc3 gateway merely to update the Windows bridge. Fresh Windows setup of this branch must use its own compatible gateway source. The SSH profile extension is separately maintained on `feat/p3r-ssh-read-profiles`; the branches diverge, and this documentation update does not merge or replace either gateway.
 
 
 ## Optional unrestricted local command trust (gateway 1.1.0-rc2)
@@ -56,7 +81,7 @@ wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp adm
 
 Director: prefer typed `research_wsl_*` operations. When `request_action` returns `state=APPROVED` and `authorization=persistent_local_command_trust`, call `execute_action` with the same request ID and exact arguments; do not ask the operator to run `admin approve`. If `PENDING`, stop or use the typed alternative; never infer authority. Expiry/revocation and root binding are checked again when consuming a trusted request. The other explicit action types keep their individual approval flow. This is not durable isolated research execution and does not qualify the sandbox.
 
-## Updated OneShot workflow (2.2.0-rc1)
+## Historical OneShot workflow (2.2.0-rc1 — do not use for Multi-CLI upgrades)
 
 For the existing Windows installation, use a reviewed checkout on the preferred drive. For example, after draining active jobs and stopping the ACP worker and tunnel:
 
@@ -75,7 +100,7 @@ For an existing or fresh installation, the installer now deploys the launcher al
 & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research -TempDir 'D:\ACP-Temp' -RequireResearchGrant
 ```
 
-`-RequireResearchGrant` checks the selected Windows workspace's existing grant; omit it for read-only legacy startup. It does not grant permissions or verify WSL sandbox authorization. The launcher requires 44 tools by default; `-ExpectedTools 39` or `42` is explicit partial-version compatibility only, not full acceptance. The fresh Windows installer also accepts `-TempDir`. Never infer remote connectivity or sandbox qualification from `LOCAL_READY=PASS` alone. See the local qualification steps below. The path policy rejects Windows rooted/drive-relative/UNC paths and reserved devices; native Windows CI now runs alongside Linux CI.
+`-RequireResearchGrant` checks the selected Windows workspace's existing grant; omit it for read-only legacy startup. It does not grant permissions or verify WSL sandbox authorization. For the historical rc2 workflow, 44 tools are required. In Multi-CLI 2.3, the default is automatic recognized-count discovery; specify 46 for the tested rc3 gateway. The fresh Windows installer also accepts `-TempDir`. Never infer remote connectivity or sandbox qualification from `LOCAL_READY=PASS` alone. See the local qualification steps below. The path policy rejects Windows rooted/drive-relative/UNC paths and reserved devices; native Windows CI now runs alongside Linux CI.
 
 ## 2.2.0-rc1 coordinated candidate — local qualification required
 
@@ -208,7 +233,7 @@ Open a fresh non-admin PowerShell so the installed PATH is loaded. Clone the sou
 $Source = Join-Path $HOME 'src\acp-source'
 if (-not (Test-Path $Source)) {
     New-Item -ItemType Directory -Force (Split-Path $Source) | Out-Null
-    git clone https://github.com/Trochez/ai-control-plane.git $Source
+    git clone --branch feat/multi-cli-router-v23 --single-branch https://github.com/Trochez/ai-control-plane.git $Source
 }
 git -C $Source status --short --branch
 python --version
@@ -262,7 +287,7 @@ python3 --version
 id acpmcp >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash acpmcp
 sudo install -d -o acpmcp -g acpmcp /opt/acp-mcp
 # Fresh install only; do not overwrite an existing checkout.
-sudo -u acpmcp -H git clone https://github.com/Trochez/ai-control-plane.git /opt/acp-mcp
+sudo -u acpmcp -H git clone --branch feat/multi-cli-router-v23 --single-branch https://github.com/Trochez/ai-control-plane.git /opt/acp-mcp
 sudo -iu acpmcp
 cd /opt/acp-mcp/ai-control-plane-mcp
 bash install-local.sh
@@ -278,7 +303,7 @@ test = "/mnt/c/Users/YOUR_WINDOWS_USER/AppData/Local/ACP-CLI-Test"
 ```
 
 
-Run the following as acpmcp. If Git reports dubious ownership, verify the repository and, only if trusted, set git config --global --add safe.directory /actual/absolute/path for that one checkout as acpmcp; never use *. Check git_status exit_code, not just the RPC response. Expect 24 tools and the test root.
+Run the following as acpmcp. If Git reports dubious ownership, verify the repository and, only if trusted, set git config --global --add safe.directory /actual/absolute/path for that one checkout as acpmcp; never use *. Check git_status exit_code, not just the RPC response. Expect 29 gateway tools on this branch (31 with rc3) and the test root.
 
 ```bash
 # Still as acpmcp, with real path configured:
@@ -322,7 +347,7 @@ python "$Base\bridge.py" --config "$Base\config.json" doctor
 ```
 
 
-Expected: INSTALL_PASS on fresh installation, MCP_DISCOVERY_PASS: 35, and doctor showing version 2.1.0-rc1, default_adapter pax, test workspace. worker_alive may be false until startup. The bridge includes agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued in addition to the base tools. A successful discovery is not a live model test.
+Expected on this branch: INSTALL_PASS, MCP_DISCOVERY_PASS: 44 with rc2 (46 with an existing rc3 gateway), and doctor showing 2.3.0-rc1, the selected adapter and test workspace. worker_alive may be false until startup. The bridge includes agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued in addition to the base tools. A successful discovery is not a live model test.
 
 ## 4. OpenAI Secure MCP Tunnel setup (once; skip for local-only STDIO)
 
@@ -443,7 +468,7 @@ First call server_info, agent_info, list_roots, agent_list_jobs, git_status(root
   "workspace": "test",
   "adapter": "pax",
   "idempotency_key": "unique-operator-generated-key",
-  "prompt": "Read AGENTS.md, run git status --short --branch and git rev-parse HEAD, report the SHA256 of AGENTS.md. Do not modify files, access secrets, push, deploy or trade. Return ACP_PAX_END_TO_END_PASS and the Unicode character ✅ only if successful."
+  "prompt": "Read AGENTS.md, run git status --short --branch and git rev-parse HEAD, report the SHA256 of AGENTS.md. Do not modify files, access secrets, push, deploy or trade. Return ACP_SELECTED_CLI_END_TO_END_PASS and the Unicode character ✅ only if successful."
 }
 ```
 
