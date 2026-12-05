@@ -1,5 +1,10 @@
 # AI Control Plane — MCP Bridge and autonomous CLI agents
 
+[Español](README.es.md) · [Complete installation guide](ai-control-plane-mcp/docs/INSTALL_EN.md) · [Bridge reference](ai-control-plane-mcp/cli-autonomy/README.md)
+
+**Current Windows release:** 2.3.0-rc1 on branch `feat/multi-cli-router-v23`. The Multi-CLI section supersedes older Windows upgrade procedures below. Use the separate guide for a clean source checkout on any PC.
+
+
 ## Windows host CLI routing (Multi-CLI 2.3.0-rc1)
 
 The bridge remembers the selected CLI in its existing private SQLite state. It discovers compatible native Forge, Pax and Codex executables on cold start; locally registered command templates support additional headless CLIs. Presence or a compatible help screen is not proof of provider access. A local configuration change or new executable requires stopped bridge processes; switching between already registered CLIs is atomic and requires an empty queued/running job set. The remote MCP client cannot change the local selection.
@@ -211,6 +216,9 @@ ChatGPT or any compatible MCP client → private Secure MCP Tunnel (optional for
 Base source 1.0.1 reports runtime version 1.0.0. Autonomy 2.0.0-rc1 was the previous candidate, originally published at [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). A real Windows/WSL Pax read-only run on 2026-12-02 completed with exit 0, a fresh session and Unicode output after UTF-8 was enabled. This is not a clean-PC test of the new OneShot launcher, a production security certification, or qualification of all providers. The root allowlist and CLI workspace policy are not OS sandboxes: run only with least privilege and isolate the executor from sensitive files, production credentials and live trading. Never commit keys, private config, state or approvals.
 
 ## 1. Fresh Windows prerequisites (once)
+
+**Choose the executor before installing.** Pax below is an optional example, not a requirement. If Forge is your preferred CLI, install a verified native Forge executable, configure its provider in Forge itself, and validate `forge --version`, `forge run --help` and a harmless native prompt. Omit the Pax installation/configuration steps unless you want it as a fallback. In section 3 use `-DefaultAdapter forge` instead of `pax` (and `-ForgePath 'C:\actual\path\forge.exe'` if it is not on PATH). Codex is also optional; any other headless CLI requires a locally validated template. Do not install a Unix archive utility named pax as a coding agent.
+
 
 Use a normal Windows account; elevation is only for installing system prerequisites. Install WSL2 Ubuntu with Python 3.11+ (Ubuntu 24.04 is suitable), Git, Python 3.12 and uv. If WSL/Git/Python/uv already exist, skip the corresponding command. If the distro is not named Ubuntu, the current installer uses that literal name and service account/path: either install Ubuntu as named or review and adapt the installer and legacy_argv before proceeding. Do not change system execution policy or disable application controls to force an executable to run.
 
@@ -427,7 +435,7 @@ $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP
 On any supported Windows PC, replace `bot_trading` with the alias registered during installation; use the actual local provider port or omit `-ProviderPort` for other providers. No need to open Pax manually or pin a model. Ensure the tunnel key is loaded and tunnel-client is on PATH. Execution via `agent_submit` is autonomous when the local policy is enabled; native CLI permissions still apply. The launcher has no `-AutoApprove` or `-Yolo` option, and legacy operations retain local approval. Universal approval and native macOS/Linux compatibility are not guaranteed.
 
 
-The launcher uses the installed scripts, sets UTF-8, checks paths, adapter executable, runtime-key presence, doctor and optional provider TCP. It starts separate worker and tunnel consoles only when needed. Keep them open. It never terminates existing processes or edits policy, and cannot verify an existing tunnel's profile or a running worker's environment. LOCAL_READY=PASS means local checks passed, not remote authentication or inference; REMOTE_ACCEPTANCE=PENDING is intentional. On failure inspect the relevant console. If PowerShell blocks a downloaded script, verify its origin and follow your organization's approved execution policy rather than disabling controls.
+The launcher uses the installed scripts, sets UTF-8, checks paths, adapter executable, runtime-key presence, doctor and optional provider TCP. It starts separate worker and tunnel consoles only when needed. Keep them open. It does not terminate existing processes; cold startup may register new adapters and local selection changes only the active CLI. It verifies the worker process and heartbeat, but not an existing tunnel's profile or a running worker's entire environment. LOCAL_READY=PASS means local checks passed, not remote authentication or inference; REMOTE_ACCEPTANCE=PENDING is intentional. On failure inspect the relevant console. If PowerShell blocks a downloaded script, verify its origin and follow your organization's approved execution policy rather than disabling controls.
 
 Manual fallback (two separate non-admin PowerShell consoles, only if the respective service is not already running):
 
