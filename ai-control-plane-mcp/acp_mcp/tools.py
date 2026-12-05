@@ -27,6 +27,7 @@ from typing import Any, Callable
 from .config import Config, expand
 from .policy import Policy, Denied
 from .store import Store
+from .ssh_read import ReadProfiles
 
 SECRET_OUTPUT = re.compile(r'(?i)(authorization\s*:\s*bearer\s+)[^\s]+|(sk-[A-Za-z0-9_-]{12,})|(AKIA[0-9A-Z]{16})|((?:^|[\s\"\'])(?:[A-Za-z0-9_]*(?:TOKEN|API_KEY|SECRET|PASSWORD|ACCESS_KEY)[A-Za-z0-9_]*)(?:[\"\']?\s*[:=]\s*))[^\s\"\']+')
 
@@ -61,6 +62,8 @@ TOOL_DEFS = [
 ('docker_ps','List Docker containers (opt-in, read only)',{},[],True,False),
 ('docker_logs','Read redacted Docker logs (opt-in)',{'container':STR,'tail':INTEGER},['container'],True,False),
 ('service_get','Fetch a preconfigured, exact allowed endpoint; no arbitrary URLs',{'service':STR,'path':STR},['service','path'],True,False),
+('ssh_read_profiles','List fixed SSH read profiles and local grant status',{'host':STR},['host'],True,False),
+('ssh_read_query','Execute a fixed read-only SSH profile with a live local grant; no arbitrary commands',{'host':STR,'profile':STR},['host','profile'],True,False),
 ('list_ssh_hosts','List the operator-configured SSH host aliases only',{},[],True,False),
 ('list_workspace_agents','List configured ChatGPT Workspace Agent trigger aliases (no tokens)',{},[],True,False),
 ('workspace_agent_status','Check a Workspace Agent trigger run through the official API; response text is unavailable',{'agent':STR,'run_id':STR},['agent','run_id'],True,False),
@@ -79,7 +82,7 @@ for name, description, props, required, readonly, destructive in TOOL_DEFS:
     TOOLS.append({'name':name,'title':name.replace('_',' ').title(),'description':description,
                   'inputSchema':schema(props,required),
                   'annotations':{'readOnlyHint':readonly,'destructiveHint':destructive,
-                                 'idempotentHint':readonly,'openWorldHint':name in ('service_get','execute_action','workspace_agent_status')}})
+                                 'idempotentHint':readonly,'openWorldHint':name in ('service_get','execute_action','workspace_agent_status','ssh_read_query')}})
 
 ACTIONS = ('run_command','ssh_command','start_plan','run_preflight','cancel_job','delete_file','docker_action','workspace_agent_trigger')
 
@@ -88,6 +91,7 @@ class Gateway:
         self.cfg = config
         self.policy = Policy(config)
         self.store = Store(config.state_dir)
+        self.ssh_read = ReadProfiles(self)
         self._jobs: dict[str, subprocess.Popen] = {}
         self._lock = threading.Lock()
         self.started = time.time()
@@ -265,6 +269,12 @@ class Gateway:
                         'content':size_limited(content,self.cfg.max_tool_output)}
         except urllib.error.HTTPError as exc:
             return {'service':service,'path':path,'status':exc.code,'error':'HTTP request failed'}
+
+    def ssh_read_profiles(self, host: str):
+        return self.ssh_read.status(host)
+
+    def ssh_read_query(self, host: str, profile: str):
+        return self.ssh_read.query(host, profile)
 
     def list_ssh_hosts(self):
         return {'hosts':[{'alias':k,'hostname':v['hostname'],'user':v['user'],'port':v.get('port',22)} for k,v in self.cfg.ssh_hosts.items()]}
