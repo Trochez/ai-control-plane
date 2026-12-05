@@ -1,8 +1,77 @@
-# CLI-independent agent autonomy bridge 2.2.0-rc1
+# CLI-independent agent autonomy bridge 2.1.0-rc1
 
-**Gateway 1.1.0-rc2 / 44 combined tools (29 + 15).** Candidate, not a stable release. The authoritative current runbooks are [English](../../README.md) and [Español](../../README.es.md). Follow them for fresh installation, updates, process shutdown, partial recovery, D-drive storage, daily startup, root registration, individual approvals, scoped research grants, optional arbitrary command trust and end-to-end acceptance.
+## Windows host CLI routing (Multi-CLI 2.3.0-rc1)
 
-**Candidata, no versión estable.** Los instructivos principales anteriores incluyen instalación desde cero, actualización, detención de procesos, recuperación parcial, almacenamiento en D:, arranque diario, raíces, aprobación individual, permisos de investigación, confianza opcional en comandos arbitrarios y aceptación integral.
+The bridge remembers the selected CLI in its existing private SQLite state. It discovers compatible native Forge, Pax and Codex executables on cold start; locally registered command templates support additional headless CLIs. Presence or a compatible help screen is not proof of provider access. A local configuration change or new executable requires stopped bridge processes; switching between already registered CLIs is atomic and requires an empty queued/running job set. The remote MCP client cannot change the local selection.
+
+### Existing installation: upgrade without changing the WSL gateway
+
+Run locally in an interactive PowerShell window using the source checkout of this release, with existing tunnel credentials available through the configured runtime key. Review the commands and make sure there are no active jobs. The one-shot stops only the identified ACP tunnel and idle worker, backs up the Windows bridge, runs regression tests, registers Forge, selects it, and restarts the worker/tunnel. It refuses unknown tunnel processes or still-open stdio sessions. It does not update the WSL gateway, restart the trading collector, alter SSH grants, or install a CLI/provider.
+
+```powershell
+Set-Location 'D:\works\ai-control-plane\.acp-research-source\ai-control-plane-mcp\cli-autonomy'
+.\Update-ACP-MultiCLI-OneShot.ps1 -CLI forge -ForgePath 'D:\aiclis\forge\forge.exe' -Workspace test -BackupDir 'D:\ACP-Research-Backups'
+```
+
+On a different PC replace the source and Forge paths with the actual paths. If Forge is on PATH, omit `-ForgePath`. The backup path is optional and defaults to the install directory. If the installer refuses an active job or another stdio session, resolve that condition locally rather than killing unrelated processes. If startup fails after an upgrade, inspect the printed backup and local error; no remote success is implied.
+
+### Everyday startup and hot switching
+
+```powershell
+$Start = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1'
+& $Start -Workspace test                      # remember last selected CLI
+& $Start -ChooseCLI -Workspace test           # menu; Enter retains current choice
+& $Start -CLI forge -SelectOnly                # switch without restarting
+& $Start -CLI pax -SelectOnly                  # switch back when no jobs are active
+& $Start -ChooseCLI -SelectOnly                # interactive menu while running
+```
+
+For fresh Windows installs use the documented installer with `-DefaultAdapter forge` and optional `-ForgePath`. Existing local templates for Pax and Codex remain registered. The registry does not scan arbitrary programs or infer unknown command syntax; register additional native headless CLIs locally in the bridge configuration using validated start/resume argument arrays and supported session modes. Stop worker and stdio gateway before editing that configuration, then restart and qualify each adapter. Do not put credentials in templates. Forge uses native model routing with no MCP-imposed model or bypass flag; its own mesh may internally route to other providers or CLI bridges according to your Forge settings.
+
+Submit a new job using `agent_submit(workspace, prompt, idempotency_key)` without forcing an adapter. Existing sessions remain bound to their original CLI; select that CLI before resuming an old session. `agent_info` reports the current CLI, registered/available adapters and selection/fallback audit. A missing executable or pre-launch process creation failure permits automatic fallback to another registered CLI, using a new native session when necessary. Once a process has started, a failure is recorded and only subsequent jobs route to the alternative; an already-started job is never blindly replayed. Queued jobs retain their selected adapter unless pre-launch fallback is required. Interrupted workspaces remain subject to the existing recovery gate.
+
+### Acceptance and rollback
+
+Run from the source directory: `python -m unittest -v test_bridge test_research_policy test_multicli`. Use `python accept_multicli.py --forge-path <actual-exe>` for a disposable native offline start/resume test; add `--live` for a provider inference test (may consume your configured quota). After restart inspect `agent_info`, submit a unique read-only prompt in workspace `test`, poll `agent_status` / `agent_result`, and confirm the adapter and native completion. Check the saved backup before any manual rollback. The tunnel profile name `pax-nvidia` is a transport identifier, not the chosen execution CLI. Existing authorization policies and production workspaces remain unchanged.
+
+Release qualification: 27 tests passed in WSL and native Windows, Forge offline start/resume passed, live native Forge inference failed due to configured provider HTTP 402/429/400. Live acceptance after installing the release is still required.
+
+## Enrutamiento Multi-CLI del host Windows (2.3.0-rc1)
+
+El bridge recuerda el CLI seleccionado en su SQLite privado existente. En un arranque en frío detecta Forge, Pax y Codex nativos compatibles; otros CLI headless pueden registrarse mediante plantillas locales validadas. Detectar un ejecutable no prueba el acceso al proveedor. Registrar nuevos ejecutables requiere detener worker y gateway stdio. Cambiar entre adaptadores ya registrados se realiza de forma atómica sin reiniciar, únicamente cuando no existen trabajos en cola o en ejecución. El cliente MCP remoto no puede cambiar la selección local.
+
+### Actualizar una instalación existente sin modificar WSL
+
+Ejecuta en PowerShell interactivo local, desde el código fuente de esta versión y con la clave de túnel disponible mediante la configuración existente. Verifica que no hay trabajos activos. El OneShot detiene únicamente el túnel ACP identificado y el worker inactivo, respalda el bridge Windows, ejecuta regresiones, registra Forge, lo selecciona y arranca worker y túnel. Rechaza túneles desconocidos y sesiones stdio que sigan abiertas. No actualiza el gateway WSL, reinicia el recolector, altera permisos SSH ni instala CLI o proveedores.
+
+```powershell
+Set-Location 'D:\works\ai-control-plane\.acp-research-source\ai-control-plane-mcp\cli-autonomy'
+.\Update-ACP-MultiCLI-OneShot.ps1 -CLI forge -ForgePath 'D:\aiclis\forge\forge.exe' -Workspace test -BackupDir 'D:\ACP-Research-Backups'
+```
+
+En otro PC sustituye las rutas por las reales. Si Forge está en PATH, omite `-ForgePath`. El respaldo es opcional y por defecto se guarda en el directorio instalado. Si el instalador detecta trabajos activos u otra sesión stdio, resuelve esa condición localmente; no finalices procesos ajenos. Si falla el arranque después de actualizar, revisa el error y el respaldo indicado. No se presupone éxito remoto.
+
+### Inicio habitual y cambio en caliente
+
+```powershell
+$Start = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1'
+& $Start -Workspace test                       # recordar ultimo CLI
+& $Start -ChooseCLI -Workspace test            # menu; Enter conserva seleccion
+& $Start -CLI forge -SelectOnly                 # cambio en caliente
+& $Start -CLI pax -SelectOnly                   # volver a Pax sin reiniciar
+& $Start -ChooseCLI -SelectOnly                 # menu con MCP activo
+```
+
+En una instalación nueva utiliza el instalador documentado con `-DefaultAdapter forge` y opcionalmente `-ForgePath`. Se preservan las plantillas locales de Pax y Codex. No se escanean programas arbitrarios ni se infiere su sintaxis: registra otros CLI nativos headless mediante plantillas de argumentos start/resume y modos de sesión soportados en la configuración local del bridge. Detén worker y gateway stdio antes de editar dicha configuración; reinicia y valida el adaptador. No incluyas credenciales en las plantillas. Forge conserva su configuración nativa de modelos y permisos, sin imponer modelos ni bypass desde MCP. Su mesh puede usar proveedores o puentes CLI internos según sus propios ajustes.
+
+Envía trabajos nuevos con `agent_submit(workspace, prompt, idempotency_key)` sin forzar el adaptador. Las sesiones anteriores conservan su CLI original: selecciónalo antes de reanudarlas. `agent_info` reporta CLI activo, registrados/disponibles y auditoría de selección/fallback. Si falta un ejecutable o falla la creación del proceso antes de arrancar, puede reintentarse automáticamente con otro CLI registrado, creando sesión nativa nueva cuando proceda. Si un proceso ya comenzó, registra el fallo y cambia el CLI para trabajos posteriores; nunca repite ciegamente una operación ya iniciada. Los trabajos en cola conservan su adaptador salvo fallback previo al arranque. Las interrupciones mantienen el gate de recuperación existente.
+
+### Aceptación y reversión
+
+Desde el código fuente ejecuta `python -m unittest -v test_bridge test_research_policy test_multicli`. Usa `python accept_multicli.py --forge-path <ejecutable-real>` para una prueba offline nativa de inicio/reanudación aislada; añade `--live` para probar inferencia con el proveedor (puede consumir cuota). Tras reiniciar consulta `agent_info`, envía una instrucción única de solo lectura al workspace `test`, consulta `agent_status` / `agent_result` y verifica adaptador y finalización. Revisa el respaldo guardado antes de revertir. El nombre de perfil de túnel `pax-nvidia` identifica el transporte, no el CLI de ejecución. Los permisos existentes y workspaces de producción se mantienen.
+
+Validación de esta versión: 27 pruebas exitosas tanto en WSL como en Windows nativo; inicio/reanudación offline con Forge exitosos; inferencia real fallida por HTTP 402/429/400 del proveedor configurado. Falta la aceptación del bridge instalado tras actualizar.
+
 
 ## Optional unrestricted local command trust (gateway 1.1.0-rc2)
 
@@ -44,20 +113,26 @@ For an existing or fresh installation, the installer now deploys the launcher al
 
 `-RequireResearchGrant` checks the selected Windows workspace's existing grant; omit it for read-only legacy startup. It does not grant permissions or verify WSL sandbox authorization. The launcher requires 44 tools by default; `-ExpectedTools 39` or `42` is explicit partial-version compatibility only, not full acceptance. The fresh Windows installer also accepts `-TempDir`. Never infer remote connectivity or sandbox qualification from `LOCAL_READY=PASS` alone. See the local qualification steps below. The path policy rejects Windows rooted/drive-relative/UNC paths and reserved devices; native Windows CI now runs alongside Linux CI.
 
+## Experimental research grants 2.1.0-rc1 / Permisos de investigación experimentales
 
-## Research policies / Políticas de investigación
+The feature branch implements local-only persistent, bounded (1–720 h), revocable workspace-specific grants for five new RPC methods: `research_grants` (status), `research_read` (UTF-8 file, 1 MiB limit), `research_write` (SHA256 compare-and-swap or CREATE, 1 MiB limit), `research_binance_spec` (static Binance Data Vision HTTPS URL validation **without downloading**), and `research_process_self` (bridge PID only). Permission state lives in `state_dir/research-policies/<workspace>.json` outside workspaces; the client cannot grant itself permission. Default is deny and expiration/revocation is checked on each call. Forbidden path components include .git, .env, .ssh, .aws and credentials.
 
-Windows grants are local-only, persistent, revocable and time-limited (1–720 h). They cover typed operations such as research_read, research_write, research_log_tail and research_checkpoint_status; research_binance_spec validates intent only. The Windows grant does not authorize arbitrary shell or native CLI tools. The WSL gateway provides separately granted research_wsl_offline_run and research_wsl_download, with a locally registered fixed profile or verified archive checksum respectively. Offline profile limits: 600 seconds, 512 KiB opaque artifact, dedicated Bubblewrap rootfs; actual sandbox compatibility must be qualified locally. Download limit: 128 MiB per archive. Long-running isolated durability and real workload acceptance remain pending.
+**Security boundary:** No OS sandbox has been qualified here. Arbitrary Pax subprocesses still run with worker OS privileges and therefore the new research grants **must not be interpreted as limitations on Pax execution**. `train-offline` and `python-test` are recognized policy names but their executor fails closed; the download method only validates URL intent and cannot fetch any bytes. Legacy approvals remain unchanged. OS-specific sandboxing (distinct unprivileged account, access control to grant store and other roots, process isolation, network egress blocking with single-host exception for historical downloader, redirect rejection, and resource quotas) is mandatory before enabling actual execution or downloads. Avoid production secrets, live exchange API credentials, trading operations and administrative capabilities in the worker account.
 
-Las concesiones Windows son locales, persistentes, revocables y temporales. No autorizan comandos arbitrarios ni herramientas nativas del CLI. WSL usa concesiones independientes para ejecución offline y descarga histórica. Consulta los README principales para cualificar Bubblewrap, conceder permisos, probar diez rondas y verificar persistencia. La confianza opcional en comandos arbitrarios no sustituye el aislamiento; no está activada por defecto.
+**Actualización:** run `Update-ACP-Research.ps1` from this directory on an installed Windows bridge, with the worker stopped; it runs `test_bridge`, `test_research_policy` and compilation before updating, saves backup, retains config, credentials, provider and tunnel settings, and does not restart any service automatically. Activate/revoke a workspace with the interactive local `bridge.py --config ... grant-research --workspace alias --operations read write --hours 24` / `revoke-research --workspace alias` commands. Never put grant activation behind an MCP tool. After restart perform full live acceptance; unit tests are not evidence of end-to-end operation.
+
+**Acceptance blockers:** real restricted Python execution, real restricted Binance download, policy isolation against same-user Pax, local Windows restart persistence and live MCP/Pax Bot_trading acceptance all remain unverified/unimplemented. Do not claim zero manual approvals for legacy commands.
+
+
+Candidate extension of the original ACP MCP. The MCP client and the CLI executor are independent. Any stdio MCP client may connect; the worker uses local command templates, not a hardcoded model or provider. The original 24 tools and all their approval checks are forwarded unchanged. Six additional tools use a separate, explicitly enabled local workspace policy: agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued. A one-time local activation is required. No remote call can change the policy or auto-approve a legacy command.
 
 ## Windows installation / Instalación Windows
 
-Run from this directory in PowerShell with the existing Windows user, not as Administrator. Read and review the source and policy first. Start with an isolated workspace on D: (or another operator-selected drive), not the production repository. Install with:
+Run from this directory in PowerShell with the existing Windows user, not as Administrator. Read and review the source and policy first. Start with an isolated workspace under LOCALAPPDATA, not the production repository. Install with:
 
-    $Workspace = 'D:\ACP-CLI-Test'
+    $Workspace = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Test'
     New-Item -ItemType Directory -Force -Path $Workspace
-    .\install.ps1 -Workspace $Workspace -DefaultAdapter pax -TempDir 'D:\ACP-Temp' -EnableAutonomousAgents
+    .\install.ps1 -Workspace $Workspace -DefaultAdapter pax -EnableAutonomousAgents
 
 The install checks the legacy WSL MCP and runs unit tests plus stdio tool discovery. It copies the bridge outside the exposed workspaces. It does not change the active tunnel. Start the worker in its own terminal:
 
@@ -67,7 +142,7 @@ Stop only the existing tunnel client with Ctrl+C in its original terminal, then 
 
     & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\start-tunnel.ps1"
 
-Refresh the existing ChatGPT plugin tools. Expect 44 tools (29 gateway + 15 bridge). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile pax-nvidia. No original profile is overwritten.
+Refresh the existing ChatGPT plugin tools. Expect 35 tools (24 base + 6 agent + 5 research). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile pax-nvidia. No original profile is overwritten.
 
 ## Adapter and client configuration / Configuración
 
@@ -79,8 +154,8 @@ agent_submit(workspace, prompt, idempotency_key, session_id?, adapter?) returns 
 
 ## Security / Seguridad
 
-A workspace path is not an operating-system sandbox. The local agent can use its enabled tools with the worker account's privileges; use least privilege and a real CLI sandbox or separate account where appropriate. Do not grant unrestricted administrative execution. SSH, deletion, Docker and plan execution retain exact local approval. run_command does too by default; the explicit local trust opt-in above is the sole exception and is not an OS isolation boundary. Do not enable roots containing this code, config or queue. Keep tunnel credentials in the tunnel process environment; CONTROL_PLANE_* is removed from worker child processes. Output redaction is best-effort, not a secret boundary. No automatic retries of interrupted work. Review state retention and access permissions on the local machine. Initial target uses only an isolated test workspace; production workspaces require explicit local configuration.
+A workspace path is not an operating-system sandbox. The local agent can use its enabled tools with the worker account's privileges; use least privilege and a real CLI sandbox or separate account where appropriate. Do not grant unrestricted administrative execution. Legacy run_command, SSH, deletion, Docker and plan execution retain exact local approval. Do not enable roots containing this code, config or queue. Keep tunnel credentials in the tunnel process environment; CONTROL_PLANE_* is removed from worker child processes. Output redaction is best-effort, not a secret boundary. No automatic retries of interrupted work. Review state retention and access permissions on the local machine. Initial target uses only an isolated test workspace; production workspaces require explicit local configuration.
 
 ## Qualification
 
-python -m unittest -v test_bridge exercises queue, real local mock subprocess, adapter rendering, synthetic Codex JSONL, session mapping, recovery and discovery composition. Native Windows and Linux CI run Python 3.11–3.13 tests and Windows PowerShell syntax validation. These tests do not prove live inference or local sandbox qualification. Live acceptance: agent_info reports worker alive; submit a unique nonce, poll terminal status, resume the same session without resending nonce, verify idempotency, then repeat for Codex if configured. Test both MCP clients independently. A successful discovery is not evidence of inference or actual session continuity.
+python -m unittest -v test_bridge exercises queue, real local mock subprocess, adapter rendering, synthetic Codex JSONL, session mapping, recovery and discovery composition. No live model or Windows claims are made by these tests. Live acceptance: agent_info reports worker alive; submit a unique nonce, poll terminal status, resume the same session without resending nonce, verify idempotency, then repeat for Codex if configured. Test both MCP clients independently. A successful discovery is not evidence of inference or actual session continuity.
