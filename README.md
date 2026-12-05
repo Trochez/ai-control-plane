@@ -1,83 +1,45 @@
 # AI Control Plane — MCP Bridge and autonomous CLI agents
 
-## Current release candidate and choice of workflow
+## Windows host CLI routing (Multi-CLI 2.3.0-rc1)
 
-Bridge **2.2.0-rc1**, WSL gateway **1.1.0-rc2**, expected discovery **44 tools** (29 gateway + 15 bridge). This is the feature branch, not a stable release. For a fresh PC follow sections 1–4 below; for an existing installation use the update procedure immediately below. For daily operation use section 5. Choose authorization mode separately; startup never silently grants permissions.
+The bridge remembers the selected CLI in its existing private SQLite state. It discovers compatible native Forge, Pax and Codex executables on cold start; locally registered command templates support additional headless CLIs. Presence or a compatible help screen is not proof of provider access. A local configuration change or new executable requires stopped bridge processes; switching between already registered CLIs is atomic and requires an empty queued/running job set. The remote MCP client cannot change the local selection.
 
-| Use case | Authorization |
-|---|---|
-| Normal reads / monitoring | Configured root and applicable read policy |
-| Windows research read/write/logs/checkpoints | Local workspace research grant |
-| WSL offline Python / historical ZIP download | Separate local research-run / research-download grant |
-| Arbitrary gateway commands | Exact per-request approval by default; optional time-limited local trust described below |
-| SSH, deletion, Docker, plan and other legacy actions | Exact local approval; no blanket action-specific grant |
-| Native CLI agent work | Explicitly enabled agent policy plus CLI-native permissions |
+### Existing installation: upgrade without changing the WSL gateway
 
-## Update an existing installation (OneShot)
-
-First check `agent_list_jobs` and any separately launched research processes; wait for completion or stop them deliberately. Close the worker and its ACP tunnel with Ctrl+C in their own consoles. If you see `Drain jobs and stop ACP worker and tunnel first`, inspect the remaining matching processes without exposing their command arguments. Do not terminate all Python processes, OmniRoute or unrelated tunnels.
+Run locally in an interactive PowerShell window using the source checkout of this release, with existing tunnel credentials available through the configured runtime key. Review the commands and make sure there are no active jobs. The one-shot stops only the identified ACP tunnel and idle worker, backs up the Windows bridge, runs regression tests, registers Forge, selects it, and restarts the worker/tunnel. It refuses unknown tunnel processes or still-open stdio sessions. It does not update the WSL gateway, restart the trading collector, alter SSH grants, or install a CLI/provider.
 
 ```powershell
-$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
-$Bridge = Join-Path $Base 'bridge.py'
-Get-CimInstance Win32_Process | Where-Object {
-    $_.CommandLine -and (
-        ($_.CommandLine.IndexOf($Bridge,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -match '\b(worker|serve)\b') -or
-        ($_.Name -eq 'tunnel-client.exe' -and $_.CommandLine -match 'pax-nvidia')
-    )
-} | Select-Object ProcessId,Name,CreationDate
+Set-Location 'D:\works\ai-control-plane\.acp-research-source\ai-control-plane-mcp\cli-autonomy'
+.\Update-ACP-MultiCLI-OneShot.ps1 -CLI forge -ForgePath 'D:\aiclis\forge\forge.exe' -Workspace test -BackupDir 'D:\ACP-Research-Backups'
 ```
 
-After confirming the displayed PIDs belong to idle ACP components, stop those specific processes from their consoles. If necessary use `Stop-Process -Id <verified PID>` only for that process. Then update:
+On a different PC replace the source and Forge paths with the actual paths. If Forge is on PATH, omit `-ForgePath`. The backup path is optional and defaults to the install directory. If the installer refuses an active job or another stdio session, resolve that condition locally rather than killing unrelated processes. If startup fails after an upgrade, inspect the printed backup and local error; no remote success is implied.
+
+### Everyday startup and hot switching
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-$Repo = 'D:\works\ai-control-plane\.acp-research-source'
-$Branch = 'feat/workspace-research-policy-v2'
-$BackupDir = 'D:\ACP-Research-Backups'
-$TempDir = 'D:\ACP-Temp'
-New-Item -ItemType Directory -Path $BackupDir,$TempDir -Force | Out-Null
-$Sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-icacls $BackupDir /inheritance:r /grant:r "*${Sid}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"
-if ($LASTEXITCODE -ne 0) { throw 'Backup ACL failed' }
-$env:TEMP = $TempDir
-$env:TMP = $TempDir
-if (-not (Test-Path "$Repo\.git")) {
-    git -c core.autocrlf=false clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
-} else {
-    $Current = git -C $Repo branch --show-current
-    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
-    git -C $Repo -c core.autocrlf=false pull --ff-only origin $Branch
-}
-if ($LASTEXITCODE -ne 0) { throw 'Git update failed' }
-git -C $Repo status --short
-git -C $Repo rev-parse HEAD
-& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir $BackupDir -TempDir $TempDir
+$Start = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1'
+& $Start -Workspace test                      # remember last selected CLI
+& $Start -ChooseCLI -Workspace test           # menu; Enter retains current choice
+& $Start -CLI forge -SelectOnly                # switch without restarting
+& $Start -CLI pax -SelectOnly                  # switch back when no jobs are active
+& $Start -ChooseCLI -SelectOnly                # interactive menu while running
 ```
 
-Review the checkout and verify the exact commit against the CI before executing, especially if an agent can write inside the parent workspace. Prefer a source checkout outside all exposed roots for a new PC (e.g. D:\ACP-Source); the nested path above is only for compatibility with existing installations. The update script runs syntax checks and Windows tests before modifying WSL, preserves config/state, creates per-layer backups, and checks 44 tools. Expected: `POWERSHELL_PREFLIGHT=PASS`, `WSL_UPGRADE=PASS`, `MCP_DISCOVERY_PASS: 44`, `COORDINATED_UPGRADE=PASS`. Cross-layer rollback is not atomic.
+For fresh Windows installs use the documented installer with `-DefaultAdapter forge` and optional `-ForgePath`. Existing local templates for Pax and Codex remain registered. The registry does not scan arbitrary programs or infer unknown command syntax; register additional native headless CLIs locally in the bridge configuration using validated start/resume argument arrays and supported session modes. Stop worker and stdio gateway before editing that configuration, then restart and qualify each adapter. Do not put credentials in templates. Forge uses native model routing with no MCP-imposed model or bypass flag; its own mesh may internally route to other providers or CLI bridges according to your Forge settings.
 
-Use `-ResumeWindowsOnly` only when WSL is already at the intended revision and Windows alone failed. A 44-tool count alone does not distinguish gateway rc1 from rc2; for command trust verify `server_info.version == 1.1.0-rc2`. Do not use resume for the rc2 gateway upgrade. CRLF is normalized by the updater and .gitattributes. If a syntax error occurs, pull the fixed commit and require successful preflight; do not skip tests.
+Submit a new job using `agent_submit(workspace, prompt, idempotency_key)` without forcing an adapter. Existing sessions remain bound to their original CLI; select that CLI before resuming an old session. `agent_info` reports the current CLI, registered/available adapters and selection/fallback audit. A missing executable or pre-launch process creation failure permits automatic fallback to another registered CLI, using a new native session when necessary. Once a process has started, a failure is recorded and only subsequent jobs route to the alternative; an already-started job is never blindly replayed. Queued jobs retain their selected adapter unless pre-launch fallback is required. Interrupted workspaces remain subject to the existing recovery gate.
 
-For disk C cleanup, after successful update check that the old `%LOCALAPPDATA%\ACP-Research-Source` checkout has no uncommitted changes or unpublished commits; only then remove that checkout. Move only identified historical backups to a private directory on D:. Never remove the active runtime, its state or tunnel profile. This does not migrate the runtime, Windows-installed dependencies or WSL VHD. WSL rootfs and downloads use the physical drive hosting its VHD.
+### Acceptance and rollback
 
-## Scoped Windows research grants (recommended)
+Run from the source directory: `python -m unittest -v test_bridge test_research_policy test_multicli`. Use `python accept_multicli.py --forge-path <actual-exe>` for a disposable native offline start/resume test; add `--live` for a provider inference test (may consume your configured quota). After restart inspect `agent_info`, submit a unique read-only prompt in workspace `test`, poll `agent_status` / `agent_result`, and confirm the adapter and native completion. Check the saved backup before any manual rollback. The tunnel profile name `pax-nvidia` is a transport identifier, not the chosen execution CLI. Existing authorization policies and production workspaces remain unchanged.
 
-Use an existing Windows alias (e.g. test, bot_trading or p3r_research). Grants expire after the selected duration (1–720 hours), survive restart and do not authorize legacy run_command or WSL execution. Verify with agent_info or research_grants. Never run the revoke command unless you intend to remove the grant.
+Release qualification: 27 tests passed in WSL and native Windows, Forge offline start/resume passed, live native Forge inference failed due to configured provider HTTP 402/429/400. Live acceptance after installing the release is still required.
 
-```powershell
-$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
-python "$Base\bridge.py" --config "$Base\config.json" grant-research --workspace p3r_research --operations read write binance-history process-own --hours 720
-# AUTHORIZE_RESEARCH
-python "$Base\bridge.py" --config "$Base\config.json" doctor
-# Only to revoke / Solo para revocar:
-python "$Base\bridge.py" --config "$Base\config.json" revoke-research --workspace p3r_research
-# REVOKE_RESEARCH
-```
 
 ## Optional unrestricted local command trust (gateway 1.1.0-rc2)
 
-**Danger: not a sandbox.** Disabled by default. The local operator can authorize any policy-accepted `run_command` argv for selected root aliases for at most 30 days. The alias constrains the initial working directory only, not the files, credentials, network or subprocesses reachable with the gateway user's OS permissions. Separate action-specific approvals are not a security boundary in this mode. Do not enable on a gateway account holding production or trading credentials. Revocation blocks future executions, not detached processes already started. Prior pending requests remain pending.
+**Danger: not a sandbox.** Disabled by default. The local operator can authorize any `run_command` argv for selected root aliases for at most 30 days. The alias constrains the initial working directory only, not the files, credentials, network or subprocesses reachable with the gateway user's OS permissions. Separate action-specific approvals are not a security boundary in this mode. Do not enable on a gateway account holding production or trading credentials. Revocation blocks future executions, not detached processes already started. Prior pending requests remain pending.
 
 After a full coordinated update and successful CI, run interactively (one confirmation for the listed roots):
 
@@ -85,7 +47,7 @@ After a full coordinated update and successful CI, run interactively (one confir
 wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin trust-commands --root ai_control_plane p3r_research --minutes 43200
 ```
 
-Type `TRUST_ARBITRARY_COMMANDS` only after reviewing the risks. Inspect locally with the first command; the second revokes trust and is optional:
+Type `TRUST_ARBITRARY_COMMANDS` only after reviewing the risks. Inspect/revoke locally:
 
 ```powershell
 wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin command-trust-status
@@ -94,8 +56,49 @@ wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp adm
 
 Director: prefer typed `research_wsl_*` operations. When `request_action` returns `state=APPROVED` and `authorization=persistent_local_command_trust`, call `execute_action` with the same request ID and exact arguments; do not ask the operator to run `admin approve`. If `PENDING`, stop or use the typed alternative; never infer authority. Expiry/revocation and root binding are checked again when consuming a trusted request. The other explicit action types keep their individual approval flow. This is not durable isolated research execution and does not qualify the sandbox.
 
+## Updated OneShot workflow (2.2.0-rc1)
 
-## Isolated WSL research, historical downloads and acceptance
+For the existing Windows installation, use a reviewed checkout on the preferred drive. For example, after draining active jobs and stopping the ACP worker and tunnel:
+
+```powershell
+$Repo = 'D:\works\ai-control-plane\.acp-research-source'
+git -C $Repo pull --ff-only origin feat/workspace-research-policy-v2
+if ($LASTEXITCODE -ne 0) { throw 'Git update failed' }
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir 'D:\ACP-Research-Backups' -TempDir 'D:\ACP-Temp'
+```
+
+If WSL already upgraded successfully and only Windows failed, use the same command with `-ResumeWindowsOnly`. Windows preflight runs before changing WSL, and the Windows updater rolls back its files if the expected 44-tool probe fails. Use a private backup directory outside exposed roots. The existing runtime, WSL VHD and tunnel profile are not migrated.
+
+For an existing or fresh installation, the installer now deploys the launcher alongside the runtime. Start it after upgrade:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research -TempDir 'D:\ACP-Temp' -RequireResearchGrant
+```
+
+`-RequireResearchGrant` checks the selected Windows workspace's existing grant; omit it for read-only legacy startup. It does not grant permissions or verify WSL sandbox authorization. The launcher requires 44 tools by default; `-ExpectedTools 39` or `42` is explicit partial-version compatibility only, not full acceptance. The fresh Windows installer also accepts `-TempDir`. Never infer remote connectivity or sandbox qualification from `LOCAL_READY=PASS` alone. See the local qualification steps below. The path policy rejects Windows rooted/drive-relative/UNC paths and reserved devices; native Windows CI now runs alongside Linux CI.
+
+## 2.2.0-rc1 coordinated candidate — local qualification required
+
+**Not a stable release.** The earlier 2.1.0 instructions below are historical. Drain jobs and stop the ACP worker and its tunnel (leave OmniRoute running). Use a reviewed checkout of the feature branch, regular PowerShell and the existing Ubuntu/acpmcp gateway installation.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$Root = 'D:\works\ai-control-plane'
+$Repo = Join-Path $Root '.acp-research-source'
+$Branch = 'feat/workspace-research-policy-v2'
+$BackupDir = 'D:\ACP-Research-Backups'
+if (!(Test-Path "$Repo\.git")) {
+    git -c core.autocrlf=false clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+} else {
+    $Current = git -C $Repo branch --show-current
+    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
+    git -C $Repo -c core.autocrlf=false pull --ff-only origin $Branch
+}
+if ($LASTEXITCODE -ne 0) { throw 'Git failed' }
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir $BackupDir
+```
+
+This keeps the update checkout and new Windows rollback backup on D:, without switching the existing working repository. Bash scripts are forced to LF by `.gitattributes` and the updater also normalizes existing CRLF files. The installed Windows runtime, tunnel profile and WSL distribution retain their existing locations; this is not a runtime or VHD migration. Keep the backup directory private and outside MCP-exposed roots. After a successful update, remove the old `%LOCALAPPDATA%\ACP-Research-Source` checkout only if it contains no local changes or unpublished commits. Never delete the active runtime, config, state or tunnel profile.
 
 The updater tests both layers and retains existing config and state. Each layer backs up its files; cross-layer rollback is not atomic. Require `COORDINATED_UPGRADE=PASS` and 44 discovered tools. Install sandbox prerequisites locally as WSL root if absent; do not change kernel security settings to force a pass:
 
@@ -124,13 +127,61 @@ Require `LOCAL_FIXTURE_ACCEPTANCE=PASS`, ten successful rounds and zero new lega
 
 Run qualification from an interactive terminal; the module may require changing working directory to the installed gateway first (see CLI wrapper PYTHONPATH). Type AUTHORIZE locally at each prompt. If qualification fails, stop: do not weaken the sandbox. Check `research_wsl_offline_run` with profiles `acp-isolation-fixture` and `acp-training-fixture`. Downloads require a published SHA256 and are stored privately; no live trading or automatic extraction. For monitoring a path outside configured WSL roots, add only that specific directory to local TOML [roots], never an entire home directory. Prefer typed tools to legacy command approvals. Long-running durable execution, large model export, integrated restart and real workload acceptance remain unqualified; this fixture is not production certification.
 
+## Research workspace grants — experimental 2.1.0-rc1 branch
+
+The [research policy implementation](ai-control-plane-mcp/cli-autonomy/research_policy.py) is currently on [feat/workspace-research-policy-v2](https://github.com/Trochez/ai-control-plane/tree/feat/workspace-research-policy-v2), **not yet a production-approved release**. It adds local-only, persistent, expiring per-workspace grants and five MCP tools: `research_grants`, `research_read`, `research_write`, `research_binance_spec`, and `research_process_self`. Local grant/revoke commands are not remote MCP tools. Legacy approvals and autonomous Pax privileges are **unchanged**. Research Python execution, training and real Binance downloads are **not enabled** without independently verified OS isolation and egress restrictions. Do not treat a workspace allowlist as an OS sandbox.
+
+Windows existing-installation upgrade, from a reviewed local checkout of this branch, in a **regular non-administrator PowerShell**, after intentionally stopping the ACP bridge and worker (not the provider):
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$Repo = Join-Path $env:LOCALAPPDATA 'ACP-Research-Source'
+$Branch = 'feat/workspace-research-policy-v2'
+if (-not (Test-Path -LiteralPath "$Repo\.git")) {
+    git clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+    if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+} else {
+    $Current = git -C $Repo branch --show-current
+    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
+    git -C $Repo pull --ff-only origin $Branch
+    if ($LASTEXITCODE -ne 0) { throw 'Update failed' }
+}
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+$Installer = Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1'
+if (-not (Test-Path -LiteralPath $Installer -PathType Leaf)) { throw 'Installer not found' }
+& $Installer
+```
+
+The updater runs unit tests and compile checks before touching the installed program, backs up replaced files and `config.json`, and preserves configured Pax, OmniRoute, provider model, credentials, workspace aliases and existing `pax-nvidia` tunnel YAML. Restart the existing worker and tunnel using your normal launch sequence, then verify `agent_info` and `research_grants`. Remote verification is required after restart.
+
+The source directory is created automatically by Git when absent; no pre-existing `$HOME/src/acp-source` checkout is required. Stop only the existing ACP worker and tunnel/bridge before updating, after confirming no jobs are running. Keep the provider running. If the installer succeeds, start the existing installation with:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading
+```
+
+**Verified on 2026-12-04:** operator reported `UTF8=PASS`, Pax 0.77.0, `WORKER=PASS`, `TUNNEL_PROCESS=PASS`, `LOCAL_READY=PASS`; remote MCP calls `server_info`, `agent_info`, `list_roots`, and `agent_list_jobs` independently succeeded. Bridge 2.1.0-rc1 reported a live worker, Pax default adapter, no blocked workspaces and all research grants inactive. Base gateway still reports version 1.0.0 and 24 tools; bridge adds 11 tools (35 expected). Provider TCP was skipped; remote discovery of all five new tools, a fresh-session Pax inference test, and real sandbox qualification were not independently verified in this check. Startup does not activate grants automatically. `TUNNEL_PROCESS=PASS` alone is not proof of remote connectivity; successful remote RPCs are.
+
+A local console on that Windows machine must explicitly authorize each workspace grant (once per chosen scope and duration):
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+python "$Base\bridge.py" --config "$Base\config.json" grant-research --workspace bot_trading --operations read write binance-history process-own --hours 24
+# Type AUTHORIZE_RESEARCH in the local console.
+python "$Base\bridge.py" --config "$Base\config.json" revoke-research --workspace bot_trading
+# Type REVOKE_RESEARCH in the local console.
+```
+
+Grant only an alias already present in your existing configuration. Revocation takes effect on the next research operation. These research grants are **not** automatically applied to legacy `run_command`, Pax shell tools, administrative tools or financial actions. See [detailed security limitations and acceptance criteria](ai-control-plane-mcp/cli-autonomy/README.md).
+
 
 [Español](README.es.md) · [Base installation EN](ai-control-plane-mcp/docs/INSTALL_EN.md) · [Instalación base ES](ai-control-plane-mcp/docs/INSTALL_ES.md) · [Security](ai-control-plane-mcp/SECURITY.md) · [Validation](ai-control-plane-mcp/docs/VALIDATION.md) · [Bridge source and tests](ai-control-plane-mcp/cli-autonomy/) · [OneShot launcher](ai-control-plane-mcp/cli-autonomy/Start-ACP-OneShot.ps1)
 
 
 ## 0. Scope, architecture and evidence
 
-ChatGPT or any compatible MCP client → private Secure MCP Tunnel (optional for local clients) → Windows Python Bridge v2 → original WSL MCP gateway (29 tools) and durable local worker (six agent tools) → configured CLI → model/provider → authorized project. The client, executor and model are independent. The qualified route is Windows 10/11 with WSL2 Ubuntu, a Windows Pax CLI and a local or remote model provider. The base gateway supports Linux/Ubuntu and WSL2; see the base guides for Linux STDIO. Native macOS/Linux autonomous Bridge installation and non-Pax executors have not been qualified by this Windows runbook. Codex is optional. No inbound public port, AI Loop, Temporal, or NVIDIA-specific model is required. Cloud account, plan, workspace and tunnel permissions may constrain ChatGPT integration; local STDIO does not require an OpenAI tunnel key.
+ChatGPT or any compatible MCP client → private Secure MCP Tunnel (optional for local clients) → Windows Python Bridge v2 → original WSL MCP gateway (24 tools) and durable local worker (six agent tools) → configured CLI → model/provider → authorized project. The client, executor and model are independent. The qualified route is Windows 10/11 with WSL2 Ubuntu, a Windows Pax CLI and a local or remote model provider. The base gateway supports Linux/Ubuntu and WSL2; see the base guides for Linux STDIO. Native macOS/Linux autonomous Bridge installation and non-Pax executors have not been qualified by this Windows runbook. Codex is optional. No inbound public port, AI Loop, Temporal, or NVIDIA-specific model is required. Cloud account, plan, workspace and tunnel permissions may constrain ChatGPT integration; local STDIO does not require an OpenAI tunnel key.
 
 Base source 1.0.1 reports runtime version 1.0.0. Autonomy 2.0.0-rc1 was the previous candidate, originally published at [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). A real Windows/WSL Pax read-only run on 2026-12-02 completed with exit 0, a fresh session and Unicode output after UTF-8 was enabled. This is not a clean-PC test of the new OneShot launcher, a production security certification, or qualification of all providers. The root allowlist and CLI workspace policy are not OS sandboxes: run only with least privilege and isolate the executor from sensitive files, production credentials and live trading. Never commit keys, private config, state or approvals.
 
@@ -154,10 +205,10 @@ Open a fresh non-admin PowerShell so the installed PATH is loaded. Clone the sou
 
 ```powershell
 # New regular PowerShell after installations; skip clone if already present.
-$Source = 'D:\ACP-Source'
+$Source = Join-Path $HOME 'src\acp-source'
 if (-not (Test-Path $Source)) {
     New-Item -ItemType Directory -Force (Split-Path $Source) | Out-Null
-    git -c core.autocrlf=false clone --branch feat/workspace-research-policy-v2 --single-branch https://github.com/Trochez/ai-control-plane.git $Source
+    git clone https://github.com/Trochez/ai-control-plane.git $Source
 }
 git -C $Source status --short --branch
 python --version
@@ -187,7 +238,7 @@ pax --help
 Create an actual directory, not a placeholder. Record the WSL path printed by wslpath. This initial fixture is the only repository written by the setup example.
 
 ```powershell
-$Workspace = 'D:\ACP-CLI-Test'
+$Workspace = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Test'
 New-Item -ItemType Directory -Force -Path $Workspace | Out-Null
 if (-not (Test-Path "$Workspace\.git")) {
     git -C $Workspace init
@@ -211,7 +262,7 @@ python3 --version
 id acpmcp >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash acpmcp
 sudo install -d -o acpmcp -g acpmcp /opt/acp-mcp
 # Fresh install only; do not overwrite an existing checkout.
-sudo -u acpmcp -H git clone --branch feat/workspace-research-policy-v2 --single-branch https://github.com/Trochez/ai-control-plane.git /opt/acp-mcp
+sudo -u acpmcp -H git clone https://github.com/Trochez/ai-control-plane.git /opt/acp-mcp
 sudo -iu acpmcp
 cd /opt/acp-mcp/ai-control-plane-mcp
 bash install-local.sh
@@ -223,11 +274,11 @@ In nano replace the existing [roots] table with the single test alias (use the r
 
 ```toml
 [roots]
-test = "/mnt/d/ACP-CLI-Test"
+test = "/mnt/c/Users/YOUR_WINDOWS_USER/AppData/Local/ACP-CLI-Test"
 ```
 
 
-Run the following as acpmcp. If Git reports dubious ownership, verify the repository and, only if trusted, set git config --global --add safe.directory /actual/absolute/path for that one checkout as acpmcp; never use *. Check git_status exit_code, not just the RPC response. Expect 29 tools and the test root.
+Run the following as acpmcp. If Git reports dubious ownership, verify the repository and, only if trusted, set git config --global --add safe.directory /actual/absolute/path for that one checkout as acpmcp; never use *. Check git_status exit_code, not just the RPC response. Expect 24 tools and the test root.
 
 ```bash
 # Still as acpmcp, with real path configured:
@@ -251,26 +302,27 @@ exit
 Read the [autonomy security and adapter notes](ai-control-plane-mcp/cli-autonomy/README.md) before enabling autonomous jobs. Return to normal Windows PowerShell. The installer validates native CLI flags, runs the base selfcheck and autonomy unit tests, creates an isolated state/config directory outside the project, and probes the combined STDIO server. The local operator explicitly opts in. Do not rerun the installer to overwrite an existing config.
 
 ```powershell
-$Source = 'D:\ACP-Source'
-$Workspace = 'D:\ACP-CLI-Test'
+$Source = Join-Path $HOME 'src\acp-source'
+$Workspace = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Test'
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Autonomy = Join-Path $Source 'ai-control-plane-mcp\cli-autonomy'
 wsl.exe -d Ubuntu -u acpmcp --exec whoami
 wsl.exe -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp selfcheck
 if ($LASTEXITCODE -ne 0) { throw 'Base selfcheck failed' }
 if (-not (Test-Path "$Base\config.json")) {
-    & "$Autonomy\install.ps1" -Workspace $Workspace -Alias test -DefaultAdapter pax -TempDir 'D:\ACP-Temp' -EnableAutonomousAgents
+    & "$Autonomy\install.ps1" -Workspace $Workspace -Alias test -DefaultAdapter pax -EnableAutonomousAgents
 } else {
     Write-Host 'Existing config: not overwritten; review before proceeding.'
 }
 if (-not (Test-Path "$Base\config.json")) { throw 'Bridge install did not complete' }
+Copy-Item "$Autonomy\Start-ACP-OneShot.ps1" "$Base\Start-ACP-OneShot.ps1" -Force
 python "$Base\probe.py" "$Base\config.json"
 if ($LASTEXITCODE -ne 0) { throw 'Bridge discovery failed' }
 python "$Base\bridge.py" --config "$Base\config.json" doctor
 ```
 
 
-Expected: INSTALL_PASS on fresh installation, MCP_DISCOVERY_PASS: 44, and doctor showing version 2.2.0-rc1, default_adapter pax, test workspace. worker_alive may be false until startup. The bridge includes agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued in addition to the base tools. A successful discovery is not a live model test.
+Expected: INSTALL_PASS on fresh installation, MCP_DISCOVERY_PASS: 35, and doctor showing version 2.1.0-rc1, default_adapter pax, test workspace. worker_alive may be false until startup. The bridge includes agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued in addition to the base tools. A successful discovery is not a live model test.
 
 ## 4. OpenAI Secure MCP Tunnel setup (once; skip for local-only STDIO)
 
@@ -342,12 +394,12 @@ Start the configured provider if it is local, e.g. Omniroute. It is not installe
 
 ```powershell
 # Test workspace, with any provider configured in the CLI:
-$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test -TempDir 'D:\ACP-Temp'
+$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test
 # Example: registered bot_trading workspace and local Omniroute on port 20128:
-$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading -ProviderPort 20128 -TempDir 'D:\ACP-Temp'
+$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading -ProviderPort 20128
 ```
 
-On any supported Windows PC, replace `bot_trading` with the alias registered during installation; use the actual local provider port or omit `-ProviderPort` for other providers. No need to open Pax manually or pin a model. Ensure the tunnel key is loaded and tunnel-client is on PATH. Execution via `agent_submit` is autonomous when the local policy is enabled; native CLI permissions still apply. The launcher has no `-AutoApprove` or `-Yolo` option, and does not itself authorize commands; the separate local trust mode above is optional. Universal approval and native macOS/Linux compatibility are not guaranteed.
+On any supported Windows PC, replace `bot_trading` with the alias registered during installation; use the actual local provider port or omit `-ProviderPort` for other providers. No need to open Pax manually or pin a model. Ensure the tunnel key is loaded and tunnel-client is on PATH. Execution via `agent_submit` is autonomous when the local policy is enabled; native CLI permissions still apply. The launcher has no `-AutoApprove` or `-Yolo` option, and legacy operations retain local approval. Universal approval and native macOS/Linux compatibility are not guaranteed.
 
 
 The launcher uses the installed scripts, sets UTF-8, checks paths, adapter executable, runtime-key presence, doctor and optional provider TCP. It starts separate worker and tunnel consoles only when needed. Keep them open. It never terminates existing processes or edits policy, and cannot verify an existing tunnel's profile or a running worker's environment. LOCAL_READY=PASS means local checks passed, not remote authentication or inference; REMOTE_ACCEPTANCE=PENDING is intentional. On failure inspect the relevant console. If PowerShell blocks a downloaded script, verify its origin and follow your organization's approved execution policy rather than disabling controls.
@@ -382,7 +434,7 @@ doctor must report worker_alive=true, expected workspace/default_adapter, and no
 
 ## 6. Connect ChatGPT and accept the system end-to-end
 
-Keep both consoles running. In an eligible ChatGPT workspace open Plugins, add a custom MCP server, choose Tunnel, select or paste the same tunnel ID, configure authentication as required, review permissions and create the plugin (e.g. ai-control-plane). Enable it in a regular chat. Refresh discovery or reconnect after changing the server. The expected combined discovery on this branch is 44 tools, although server_info itself reports only 29 for the forwarded base gateway.
+Keep both consoles running. In an eligible ChatGPT workspace open Plugins, add a custom MCP server, choose Tunnel, select or paste the same tunnel ID, configure authentication as required, review permissions and create the plugin (e.g. ai-control-plane). Enable it in a regular chat. Refresh discovery or reconnect after changing the server. The expected combined discovery on this branch is 35 tools, although server_info itself reports only 24 for the forwarded base gateway.
 
 First call server_info, agent_info, list_roots, agent_list_jobs, git_status(root=test) and file_metadata(root=test,path=AGENTS.md). Verify worker_alive, authorized/unblocked root and workspace, no incompatible jobs, and Git exit_code 0. If any fail, stop before submission. Ask the client to call agent_submit with a unique key and **omit session_id**:
 
@@ -451,7 +503,7 @@ Start the worker independently. Do not configure an executor to recursively dele
 
 ## 9. Approvals, security and recovery
 
-Autonomous jobs require explicit local policy activation and trusted workspaces. They are not a universal grant for legacy MCP actions. For legacy request_action/execute_action, obtain exact request_id, review its action and arguments locally and enter AUTHORIZE only if appropriate. Approval is one-use and expires. For temporary write_file grants see the base guide (admin grant write --root ALIAS --minutes 30, revoke-grants). For the explicit optional command trust mode, follow the separate opt-in procedure above; do not approve PENDING requests on behalf of the operator. Never store secrets in arguments.
+Autonomous jobs require explicit local policy activation and trusted workspaces. They are not a universal grant for legacy MCP actions. For legacy request_action/execute_action, obtain exact request_id, review its action and arguments locally and enter AUTHORIZE only if appropriate. Approval is one-use and expires. For temporary write_file grants see the base guide (admin grant write --root ALIAS --minutes 30, revoke-grants). Do not auto-approve remote requests or store secrets in arguments.
 
 ```powershell
 wsl.exe -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin pending
@@ -486,9 +538,6 @@ python "$Base\bridge.py" --config "$Base\config.json" ack-recovery --workspace $
 | WSL Git ownership / permission | Verify exact root, ACL and safe.directory for trusted checkout only. |
 | workspace blocked | Inspect orphan effects and recover locally; no automatic retry. |
 | Context overflow or failed job | Inspect result and Git before a new job; use persistent state and new session. |
-| MCP SSE probe 429 | Upstream throttling; check tunnel status and retry read-only discovery after backoff, do not start duplicate tunnels. |
-| Drain jobs and stop ACP worker and tunnel first | Follow the update shutdown procedure above; check active jobs before stopping. |
-| run_command remains PENDING | Confirm rc2, matching root and unexpired trust; generate a new request after opt-in. Other actions remain individually approved. |
 | Codex SKIP | Optional, not a blocker for Pax. |
 
-GO requires the base selfcheck/tests, combined 44-tool probe, actual worker heartbeat, correct root/workspace, live tunnel connection (if used), and a new-session real job with exit 0 and independent evidence. This does not certify production deployment or financial operations. For update/rollback, stop idle services, securely back up code/config/state, preserve the prior working version and original profile, rerun unit/discovery and E2E tests before accepting. The previous base-only gateway remains documented in [its README](ai-control-plane-mcp/README.md). Historical AI Loop files are separate from this MCP integration.
+GO requires the base selfcheck/tests, combined 30-tool probe, actual worker heartbeat, correct root/workspace, live tunnel connection (if used), and a new-session real job with exit 0 and independent evidence. This does not certify production deployment or financial operations. For update/rollback, stop idle services, securely back up code/config/state, preserve the prior working version and original profile, rerun unit/discovery and E2E tests before accepting. The previous base-only gateway remains documented in [its README](ai-control-plane-mcp/README.md). Historical AI Loop files are separate from this MCP integration.
