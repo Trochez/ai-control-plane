@@ -2,6 +2,97 @@
 
 [English](INSTALL_EN.md) · [README original](../README.md) · [Modelo de seguridad](../SECURITY.md)
 
+## Procedimiento Windows Multi-CLI vigente (2.3.0-rc1)
+
+En un PC Windows nuevo, sigue los [requisitos, configuración WSL, CLI nativo y túnel de la guía completa](../../README.es.md#1-prerrequisitos-en-windows-desde-cero-una-vez), luego instala el bridge con el CLI nativo elegido. En instalaciones existentes usa el actualizador exclusivo de Windows de abajo. Las instrucciones del gateway Linux independiente que siguen describen el gateway base original; sus 24 herramientas son un conteo histórico, no el conteo combinado del bridge Multi-CLI.
+
+### Obtener el código correcto en cualquier PC
+
+Utiliza un checkout independiente para no sobrescribir ramas antiguas ni cambios locales:
+
+```powershell
+$Source = Join-Path $HOME 'src\acp-multicli'
+if (!(Test-Path -LiteralPath $Source)) {
+    git clone --branch feat/multi-cli-router-v23 --single-branch https://github.com/Trochez/ai-control-plane.git $Source
+    if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+}
+git -C $Source status --short --branch
+# Confirma la rama y revisa cambios locales antes de continuar.
+Set-Location (Join-Path $Source 'ai-control-plane-mcp\cli-autonomy')
+```
+
+Para una instalación nueva, tras configurar el gateway y workspace aislado de pruebas, ejecuta el siguiente comando en lugar del ejemplo exclusivo de Pax. Si Forge no está en PATH, indica su ejecutable real con `-ForgePath`:
+
+```powershell
+$Workspace = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Test'
+.\install.ps1 -Workspace $Workspace -Alias test -DefaultAdapter forge -EnableAutonomousAgents
+```
+
+Para una instalación existente, no ejecutes install.ps1 ni sobrescribas config.json. Ejecuta `.\Update-ACP-MultiCLI-OneShot.ps1 -CLI forge -Workspace test` desde este checkout (añade `-ForgePath` si hace falta). Conserva la clave de ejecución y perfil de túnel existentes.
+
+## Enrutamiento Multi-CLI del host Windows (2.3.0-rc1)
+
+El bridge recuerda el CLI seleccionado en su SQLite privado existente. En un arranque en frío detecta Forge, Pax y Codex nativos compatibles; otros CLI headless pueden registrarse mediante plantillas locales validadas. Detectar un ejecutable no prueba el acceso al proveedor. Registrar nuevos ejecutables requiere detener worker y gateway stdio. Cambiar entre adaptadores ya registrados se realiza de forma atómica sin reiniciar, únicamente cuando no existen trabajos en cola o en ejecución. El cliente MCP remoto no puede cambiar la selección local.
+
+### Actualizar una instalación existente sin modificar WSL
+
+Ejecuta en PowerShell interactivo local, desde el código fuente de esta versión y con la clave de túnel disponible mediante la configuración existente. Verifica que no hay trabajos activos. El OneShot detiene únicamente el túnel ACP identificado y el worker inactivo, respalda el bridge Windows, ejecuta regresiones, registra Forge, lo selecciona y arranca worker y túnel. Rechaza túneles desconocidos y sesiones stdio que sigan abiertas. No actualiza el gateway WSL, reinicia el recolector, altera permisos SSH ni instala CLI o proveedores.
+
+```powershell
+Set-Location 'D:\works\ai-control-plane\.acp-research-source\ai-control-plane-mcp\cli-autonomy'
+.\Update-ACP-MultiCLI-OneShot.ps1 -CLI forge -ForgePath 'D:\aiclis\forge\forge.exe' -Workspace test -BackupDir 'D:\ACP-Research-Backups'
+```
+
+En otro PC sustituye las rutas por las reales. Si Forge está en PATH, omite `-ForgePath`. El respaldo es opcional y por defecto se guarda en el directorio instalado. Si el instalador detecta trabajos activos u otra sesión stdio, resuelve esa condición localmente; no finalices procesos ajenos. Si falla el arranque después de actualizar, revisa el error y el respaldo indicado. No se presupone éxito remoto.
+
+### Inicio habitual y cambio en caliente
+
+```powershell
+$Start = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1'
+& $Start -Workspace test                       # recordar ultimo CLI
+& $Start -ChooseCLI -Workspace test            # menu; Enter conserva seleccion
+& $Start -CLI forge -SelectOnly                 # cambio en caliente
+& $Start -CLI pax -SelectOnly                   # volver a Pax sin reiniciar
+& $Start -ChooseCLI -SelectOnly                 # menu con MCP activo
+```
+
+En una instalación nueva utiliza el instalador documentado con `-DefaultAdapter forge` y opcionalmente `-ForgePath`. Se preservan las plantillas locales de Pax y Codex. No se escanean programas arbitrarios ni se infiere su sintaxis: registra otros CLI nativos headless mediante plantillas de argumentos start/resume y modos de sesión soportados en la configuración local del bridge. Detén worker y gateway stdio antes de editar dicha configuración; reinicia y valida el adaptador. No incluyas credenciales en las plantillas. Forge conserva su configuración nativa de modelos y permisos, sin imponer modelos ni bypass desde MCP. Su mesh puede usar proveedores o puentes CLI internos según sus propios ajustes.
+
+Envía trabajos nuevos con `agent_submit(workspace, prompt, idempotency_key)` sin forzar el adaptador. Las sesiones anteriores conservan su CLI original: selecciónalo antes de reanudarlas. `agent_info` reporta CLI activo, registrados/disponibles y auditoría de selección/fallback. Si falta un ejecutable o falla la creación del proceso antes de arrancar, puede reintentarse automáticamente con otro CLI registrado, creando sesión nativa nueva cuando proceda. Si un proceso ya comenzó, registra el fallo y cambia el CLI para trabajos posteriores; nunca repite ciegamente una operación ya iniciada. Los trabajos en cola conservan su adaptador salvo fallback previo al arranque. Las interrupciones mantienen el gate de recuperación existente.
+
+### Aceptación y reversión
+
+Desde el código fuente ejecuta `python -m unittest -v test_bridge test_research_policy test_multicli`. Usa `python accept_multicli.py --forge-path <ejecutable-real>` para una prueba offline nativa de inicio/reanudación aislada; añade `--live` para probar inferencia con el proveedor (puede consumir cuota). Tras reiniciar consulta `agent_info`, envía una instrucción única de solo lectura al workspace `test`, consulta `agent_status` / `agent_result` y verifica adaptador y finalización. Revisa el respaldo guardado antes de revertir. El nombre de perfil de túnel `pax-nvidia` identifica el transporte, no el CLI de ejecución. Los permisos existentes y workspaces de producción se mantienen.
+
+Consulta la aceptación fechada del host instalado; los fallos iniciales del proveedor se conservan como evidencia.
+
+
+### Aceptación verificada del host — 5 de diciembre de 2026
+
+- Regresión Windows nativo y WSL: 27/27 en cada uno; cuatro scripts PowerShell validados sintácticamente. Inicio/reanudación offline con Forge nativo: PASS.
+- Bridge Windows 2.3.0-rc1 instalado + gateway WSL 1.1.0-rc3 existente: 46 herramientas combinadas (31 gateway + 15 bridge); server_info, agent_info, list_roots y agent_list_jobs remotos: PASS. Se conservaron raíces, permisos, cola y sesiones.
+- Trabajo remoto nuevo Forge: SUCCEEDED, salida 0, nonce exacto en 4,66 s. Reanudación real: FAILED (HTTP 429/400 del proveedor); la auditoría confirmó fallback Forge → Pax sin repetir el trabajo fallido. Después se verificó remotamente la selección en caliente Pax → Forge con worker activo. El proveedor sigue siendo intermitente; antes también devolvió HTTP 402. No se certifica la reanudación real ni producción.
+- El primer arranque confundió un heartbeat anterior con un worker vivo. La [corrección del iniciador](https://github.com/Trochez/ai-control-plane/commit/285c5feedf2a9f8159a9919c29285b66ac291474) quedó instalada en el host probado: comprueba el proceso real, normaliza separadores de ruta y exige un heartbeat posterior al vencimiento del anterior. Falta demostrar un apagado/reinicio completo con el iniciador corregido.
+
+### Diagnóstico y reglas de operación
+
+`agent_info.default_adapter` es la selección efectiva persistente; `configured_default` es solo la configuración original de respaldo. `available_adapters` indica presencia de ejecutables, no salud del modelo. Un fallo del proveedor puede seleccionar Pax; vuelve a ejecutar el selector para preferir Forge. Una sesión fallida no se reanuda automáticamente. Tras inspeccionar los posibles efectos, inicia sesión nueva con otra clave de idempotencia. No fuerces `adapter: pax` en directores o automatizaciones si se seleccionó Forge. El worker Windows ejecuta el CLI elegido; las herramientas directas de infraestructura (SSH, lecturas, Git, comandos legacy) siguen siendo independientes del CLI. Modelos, permisos y posibles puentes internos de Forge conservan su configuración nativa.
+
+Si el túnel responde pero `worker_alive=false`, comprueba el proceso real y arranca únicamente el worker faltante desde una consola local (no un segundo túnel):
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+& "$Base\Start-ACP-OneShot.ps1" -Workspace test
+```
+
+Usa el iniciador corregido. Mantén abierta la consola del worker; no mates procesos Python ajenos ni borres la base de datos/lock de la cola. Cambiar el CLI no elimina bloqueos de recuperación existentes (p. ej. `ai_control_plane`). Inspecciona procesos huérfanos, efectos e historial; luego detén el worker y usa el `ack-recovery` local documentado solo para ese workspace. Un permiso de investigación inactivo no impide los trabajos autónomos ya autorizados; las herramientas tipadas mantienen sus propios permisos. La confianza en comandos arbitrarios y las concesiones SSH de lectura siguen siendo políticas locales independientes: seleccionar un CLI no las concede ni amplía.
+
+Por defecto se acepta un conteo reconocido (39/42/44/46); con el gateway rc3 probado exige `-ExpectedTools 46`. Con el gateway rc2 de esta rama fuente espera 44 (29+15); 39/42 son variantes parciales anteriores. No reviertas un gateway rc3 ya instalado por actualizar el bridge Windows. Una instalación nueva debe utilizar el gateway compatible de esta rama. La extensión de perfiles SSH se mantiene por separado en `feat/p3r-ssh-read-profiles`; las ramas divergen y esta actualización de documentación no fusiona ni sustituye los gateways.
+
+
+
 ## 1. Alcance y requisitos
 
 AI Control Plane MCP es una pasarela local de infraestructura para un operador. Expone 24 herramientas a cualquier cliente MCP compatible, independientemente del CLI, LLM, proveedor u orquestador. Utiliza la biblioteca estándar de Python; no requiere claves LLM, Temporal, AI Loop, Codex, Pax, OpenCode, automatización del navegador ni puertos públicos para STDIO local. Las integraciones opcionales tienen requisitos propios. Esta guía cubre Linux/Ubuntu y Windows con WSL2. Un cliente macOS puede conectarse a un host Linux compatible mediante un transporte apropiado; no se ha cualificado el servidor nativo en macOS ni en Python nativo de Windows. No se garantiza la portabilidad de todas las herramientas.
