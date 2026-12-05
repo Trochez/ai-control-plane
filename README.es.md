@@ -1,5 +1,10 @@
 # AI Control Plane — MCP Bridge y agentes CLI autónomos
 
+[English](README.md) · [Guía completa de instalación](ai-control-plane-mcp/docs/INSTALL_ES.md) · [Referencia del bridge](ai-control-plane-mcp/cli-autonomy/README.md)
+
+**Versión Windows vigente:** 2.3.0-rc1 en la rama `feat/multi-cli-router-v23`. La sección Multi-CLI prevalece sobre los procedimientos de actualización Windows anteriores. La guía específica incluye cómo obtener el código limpio en cualquier PC.
+
+
 ## Enrutamiento Multi-CLI del host Windows (2.3.0-rc1)
 
 El bridge recuerda el CLI seleccionado en su SQLite privado existente. En un arranque en frío detecta Forge, Pax y Codex nativos compatibles; otros CLI headless pueden registrarse mediante plantillas locales validadas. Detectar un ejecutable no prueba el acceso al proveedor. Registrar nuevos ejecutables requiere detener worker y gateway stdio. Cambiar entre adaptadores ya registrados se realiza de forma atómica sin reiniciar, únicamente cuando no existen trabajos en cola o en ejecución. El cliente MCP remoto no puede cambiar la selección local.
@@ -211,6 +216,9 @@ ChatGPT o cualquier cliente MCP compatible → Secure MCP Tunnel privado (opcion
 El paquete base 1.0.1 informa versión runtime 1.0.0. Autonomía 2.0.0-rc1 fue la candidata anterior publicada originalmente en [47130090](https://github.com/Trochez/ai-control-plane/commit/47130090c72a9186e1178488162388c6c6124fdf). Una ejecución real de solo lectura Windows/WSL/Pax del 2 de diciembre de 2026 terminó con código 0, sesión nueva y Unicode tras activar UTF-8. No equivale a probar el nuevo OneShot en un PC limpio, certificar seguridad de producción o validar todos los proveedores. Las raíces y workspaces no son un sandbox del SO: utiliza privilegios mínimos y aísla el ejecutor de archivos sensibles, credenciales productivas y trading real. Nunca subas claves, config privada, estado ni autorizaciones a Git.
 
 ## 1. Prerrequisitos en Windows desde cero (una vez)
+
+**Elige el ejecutor antes de instalar.** Pax es un ejemplo opcional, no un requisito. Si prefieres Forge, instala su ejecutable nativo verificado, configura el proveedor dentro de Forge y valida `forge --version`, `forge run --help` y un prompt nativo inocuo. Omite la instalación/configuración de Pax salvo que lo quieras como respaldo. En la sección 3 sustituye `-DefaultAdapter pax` por `-DefaultAdapter forge` (y añade `-ForgePath 'C:\ruta\real\forge.exe'` si no está en PATH). Codex también es opcional; otros CLI headless requieren una plantilla local validada. No instales la utilidad Unix de archivos llamada pax como agente de código.
+
 
 Usa una cuenta Windows normal; eleva solo para instalar prerrequisitos del sistema. Instala Ubuntu WSL2 con Python 3.11+ (Ubuntu 24.04 es adecuado), Git, Python 3.12 y uv. Omite cada instalación si ya existe. El instalador actual usa literalmente Ubuntu, acpmcp y la ruta indicadas; si tu distribución se llama distinto, instala Ubuntu con ese nombre o revisa y adapta el instalador y legacy_argv. No desactives políticas corporativas ni controles de aplicaciones para ejecutar un binario.
 
@@ -427,7 +435,7 @@ $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP
 En cualquier PC Windows compatible, sustituye `bot_trading` por el alias registrado durante la instalación; usa el puerto real del proveedor local u omite `-ProviderPort` para otros proveedores. No requiere abrir Pax manualmente ni fijar un modelo. Comprueba que la clave del túnel esté cargada y el ejecutable tunnel-client esté en PATH. La ejecución mediante `agent_submit` es autónoma si la política local está habilitada; los permisos nativos del CLI siguen aplicándose. No existe un parámetro `-AutoApprove` o `-Yolo` en el launcher y las operaciones legacy conservan su autorización local. No se garantiza aprobación universal ni compatibilidad nativa con macOS/Linux.
 
 
-El lanzador utiliza los scripts instalados, activa UTF-8 y comprueba rutas, ejecutable del adaptador, presencia de clave, doctor y TCP opcional. Abre consolas independientes para worker y túnel solo cuando no estén activos. Mantenlas abiertas. No detiene procesos existentes ni edita políticas, y no puede verificar el perfil de un túnel existente ni el entorno de un worker ya iniciado. LOCAL_READY=PASS solo certifica comprobaciones locales; REMOTE_ACCEPTANCE=PENDING es intencional. Ante fallo revisa la consola correspondiente. Si PowerShell bloquea un script descargado, verifica su origen y sigue la política aprobada de tu organización sin desactivar controles.
+El lanzador utiliza los scripts instalados, activa UTF-8 y comprueba rutas, ejecutable del adaptador, presencia de clave, doctor y TCP opcional. Abre consolas independientes para worker y túnel solo cuando no estén activos. Mantenlas abiertas. No detiene procesos existentes; en arranque en frío puede registrar adaptadores y la selección local solo cambia el CLI activo. Verifica proceso y heartbeat, pero no el perfil de un túnel existente ni todo el entorno del worker. LOCAL_READY=PASS solo certifica comprobaciones locales; REMOTE_ACCEPTANCE=PENDING es intencional. Ante fallo revisa la consola correspondiente. Si PowerShell bloquea un script descargado, verifica su origen y sigue la política aprobada de tu organización sin desactivar controles.
 
 Alternativa manual (dos consolas PowerShell normales independientes, solo si el servicio correspondiente no está ejecutándose):
 
