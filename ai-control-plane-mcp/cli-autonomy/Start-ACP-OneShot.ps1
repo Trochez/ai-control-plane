@@ -31,7 +31,7 @@ function Get-Doctor {
 function Get-WorkerProcesses {
     Get-CimInstance Win32_Process | Where-Object {
         $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -and
-        $_.CommandLine.IndexOf($Bridge, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+        ([string]$_.CommandLine).Replace('/','\').IndexOf($Bridge, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
         $_.CommandLine -match '\bworker\b'
     }
 }
@@ -51,7 +51,7 @@ try {
     # Register new executables only when the worker and gateway are stopped.
     $bridgeProcesses=@(Get-CimInstance Win32_Process | Where-Object {
         $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -and
-        $_.CommandLine.IndexOf($Bridge,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+        ([string]$_.CommandLine).Replace('/','\').IndexOf($Bridge,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and
         $_.CommandLine -match '\b(worker|serve)\b'
     })
     if ($bridgeProcesses.Count -eq 0 -and @(Get-Tunnels).Count -eq 0) {
@@ -126,17 +126,22 @@ try {
     $grantActive = $grant -and $grant.Value.active -eq $true
     if ($RequireResearchGrant -and -not $grantActive) { throw "Local research grant inactive for $Workspace" }
     if ($grantActive) { Write-Host 'RESEARCH_GRANT=ACTIVE' } else { Write-Host 'RESEARCH_GRANT=INACTIVE (not automatically authorized)' }
-    if ($doctor.worker_alive -eq $true) {
-        Write-Host 'WORKER=ALREADY_ACTIVE (existing environment not verified)'
-    } elseif (@(Get-WorkerProcesses).Count -gt 0) {
+    $workerCount=@(Get-WorkerProcesses).Count
+    if ($workerCount -gt 1) {throw 'Multiple ACP worker processes; inspect locally'}
+    if ($workerCount -eq 1 -and $doctor.worker_alive -eq $true) {
+        Write-Host 'WORKER=ALREADY_ACTIVE (process and heartbeat verified)'
+    } elseif ($workerCount -eq 1) {
         throw 'Worker process exists but heartbeat is unhealthy; inspect it, do not duplicate.'
     } else {
+        if ($doctor.worker_alive -eq $true) {Write-Host 'WORKER_STALE_HEARTBEAT=IGNORED'}
         # Do not give the new worker the tunnel credential.
         Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
         try { Start-Console $Worker } finally { $env:CONTROL_PLANE_API_KEY = $key }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
-        do { Start-Sleep -Seconds 1; $doctor = Get-Doctor } until ($doctor.worker_alive -eq $true -or (Get-Date) -ge $deadline)
-        if ($doctor.worker_alive -ne $true) { throw 'Worker heartbeat missing; inspect its terminal.' }
+        # Wait beyond the 15s heartbeat TTL so the previous worker cannot satisfy startup.
+        $freshAfter=(Get-Date).AddSeconds(16)
+        do { Start-Sleep -Seconds 1; $doctor = Get-Doctor } until (((Get-Date) -ge $freshAfter -and $doctor.worker_alive -eq $true -and @(Get-WorkerProcesses).Count -eq 1) -or (Get-Date) -ge $deadline)
+        if ((Get-Date) -lt $freshAfter -or $doctor.worker_alive -ne $true -or @(Get-WorkerProcesses).Count -ne 1) { throw 'Fresh worker heartbeat or process missing; inspect its terminal.' }
         Write-Host 'WORKER=PASS'
     }
     $env:CONTROL_PLANE_API_KEY = $key
@@ -153,7 +158,7 @@ try {
         Write-Host 'TUNNEL_PROCESS=PASS (not a remote handshake)'
     }
     $doctor = Get-Doctor
-    if ($doctor.worker_alive -ne $true -or $doctor.blocked_workspaces -contains $Workspace) { throw 'Final worker check failed.' }
+    if ($doctor.worker_alive -ne $true -or @(Get-WorkerProcesses).Count -ne 1 -or $doctor.blocked_workspaces -contains $Workspace) { throw 'Final worker check failed.' }
     $doctor | ConvertTo-Json -Compress -Depth 6
     Write-Host 'LOCAL_READY=PASS'
     Write-Host 'WSL_SANDBOX_ACCEPTANCE=NOT_TESTED_BY_LAUNCHER'
