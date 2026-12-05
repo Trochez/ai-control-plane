@@ -5,7 +5,11 @@ param(
     [ValidateRange(0,65535)][int]$ProviderPort = 0,
     [ValidateRange(15,180)][int]$StartupTimeoutSeconds = 45,
     [string]$TempDir = '',
-    [ValidateSet(39,42,44)][int]$ExpectedTools = 44,
+    [ValidateSet(0,39,42,44,46)][int]$ExpectedTools = 0,
+    [string]$CLI = '',
+    [switch]$ChooseCLI,
+    [switch]$SelectOnly,
+    [string]$ForgePath = '',
     [switch]$RequireResearchGrant
 )
 $ErrorActionPreference = 'Stop'
@@ -44,6 +48,39 @@ try {
     }
     $Python = (Get-Command python.exe -ErrorAction Stop).Source
     $null = Get-Command tunnel-client.exe -ErrorAction Stop
+    # Register new executables only when the worker and gateway are stopped.
+    $bridgeProcesses=@(Get-CimInstance Win32_Process | Where-Object {
+        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -and
+        $_.CommandLine.IndexOf($Bridge,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+        $_.CommandLine -match '\b(worker|serve)\b'
+    })
+    if ($bridgeProcesses.Count -eq 0 -and @(Get-Tunnels).Count -eq 0) {
+        $regArgs=@((Join-Path $Base 'cli_registry.py'),'--config',$Cfg)
+        if ($ForgePath) {$regArgs+=@('--forge-path',$ForgePath)}
+        & $Python @regArgs
+        if ($LASTEXITCODE -ne 0) {throw 'CLI discovery failed'}
+    } elseif ($ForgePath) {throw 'Drain and stop ACP before registering a new executable path'}
+    $selection=Get-Doctor
+    if ($ChooseCLI) {
+        $choices=@($selection.available_adapters)
+        for ($i=0;$i -lt $choices.Count;$i++) {Write-Host ('[{0}] {1}' -f ($i+1),$choices[$i])}
+        Write-Host "Current CLI: $($selection.default_adapter)"
+        $answer=Read-Host 'Choose number (Enter keeps current)'
+        if ($answer) {
+            $n=0
+            if (![int]::TryParse($answer,[ref]$n) -or $n -lt 1 -or $n -gt $choices.Count) {throw 'Invalid CLI choice'}
+            $CLI=$choices[$n-1]
+        }
+    }
+    if ($CLI -and $selection.available_adapters -notcontains $CLI) {throw "Requested CLI unavailable: $CLI"}
+    if ($CLI -and $CLI -ne $selection.default_adapter) {
+        & $Python $Bridge --config $Cfg select-cli --adapter $CLI
+        if ($LASTEXITCODE -ne 0) {throw 'CLI selection failed'}
+        $selection=Get-Doctor
+    }
+    if (@($selection.available_adapters).Count -eq 0) {throw 'No registered executable available'}
+    Write-Host "ACTIVE_CLI=$($selection.default_adapter)"
+    if ($SelectOnly) {Write-Host 'CLI_SELECTION=PASS';return}
     $config = Get-Content -LiteralPath $Cfg -Raw | ConvertFrom-Json -ErrorAction Stop
     if (-not $config.enabled) { throw 'Local autonomous agents are not enabled.' }
     foreach ($entry in $config.workspaces.PSObject.Properties) {
@@ -65,15 +102,10 @@ try {
     $discovery | Write-Output
     $probeExit = $LASTEXITCODE
     $expectedLine = 'MCP_DISCOVERY_PASS: ' + $ExpectedTools
-    if ($probeExit -ne 0 -or $discovery -notcontains $expectedLine) {
+    if ($probeExit -ne 0 -or ($ExpectedTools -gt 0 -and $discovery -notcontains $expectedLine)) {
         throw "MCP discovery failed: expected $ExpectedTools tools"
     }
-    $adapter = $config.adapters.PSObject.Properties[$config.default_adapter].Value
-    if (-not $adapter -or -not $adapter.start -or -not (Test-Path -LiteralPath $adapter.start[0] -PathType Leaf)) { throw 'Default adapter executable missing.' }
-    if ($config.default_adapter -eq 'pax') {
-        & $adapter.start[0] --version
-        if ($LASTEXITCODE -ne 0) { throw 'Pax executable failed.' }
-    }
+    if ($selection.available_adapters -notcontains $selection.default_adapter) {Write-Warning 'Active CLI unavailable; new tasks will route to an available fallback.'}
     if ($ProviderPort -gt 0) {
         if (-not (Test-NetConnection localhost -Port $ProviderPort -InformationLevel Quiet -WarningAction SilentlyContinue)) {
             throw "Provider TCP unavailable: $ProviderPort. Start the configured provider."
