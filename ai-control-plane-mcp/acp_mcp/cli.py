@@ -30,6 +30,9 @@ def main():
     approve=ad.add_parser('approve');approve.add_argument('id')
     grant=ad.add_parser('grant');grant.add_argument('scope',choices=['write']);grant.add_argument('--root',required=True);grant.add_argument('--minutes',type=int,default=30)
     ad.add_parser('revoke-grants')
+    sg=ad.add_parser('ssh-read-grant');sg.add_argument('--host',required=True);sg.add_argument('--profile',action='append',required=True);sg.add_argument('--minutes',type=int,default=10080)
+    ss=ad.add_parser('ssh-read-status');ss.add_argument('--host',required=True)
+    sr=ad.add_parser('ssh-read-revoke');sr.add_argument('--host',required=True)
     args=p.parse_args()
     try:
         cfg=load(args.config)
@@ -76,6 +79,18 @@ def main():
                 _tty_confirm('Type AUTHORIZE to grant time-limited write access: ')
                 gid=store.grant(args.scope,args.root,args.minutes*60)
                 print('GRANT:',gid)
+            elif args.admin_action=='ssh-read-status':
+                print(json.dumps(gateway.ssh_read.status(args.host),indent=2))
+            elif args.admin_action=='ssh-read-grant':
+                from .ssh_read import MAX_MINUTES
+                catalog=gateway.ssh_read.catalog(args.host)
+                if not 1<=args.minutes<=MAX_MINUTES or any(x not in catalog for x in args.profile):
+                    raise ValueError('Invalid profile or duration')
+                print(json.dumps({'host':args.host,'minutes':args.minutes,'commands':{x:catalog[x][-1] for x in args.profile}},indent=2))
+                _tty_confirm('Type AUTHORIZE to permit repeated fixed read-only SSH queries until expiry: ')
+                print(json.dumps(gateway.ssh_read.activate(args.host,args.profile,args.minutes),indent=2))
+            elif args.admin_action=='ssh-read-revoke':
+                print('REVOKED:',gateway.ssh_read.revoke(args.host))
             elif args.admin_action=='revoke-grants':
                 _tty_confirm('Type AUTHORIZE to revoke all write grants: ')
                 print('REVOKED:',store.revoke_grants())
