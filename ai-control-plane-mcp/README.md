@@ -1,5 +1,8 @@
 # AI Control Plane MCP Gateway v1.0.1
 
+> **Current Windows host bridge / Bridge Windows vigente (2.3.0-rc1):** [English installation and operations](docs/INSTALL_EN.md) · [Instalación y operación en español](docs/INSTALL_ES.md) · [Multi-CLI bridge reference](cli-autonomy/README.md). The original standalone gateway instructions below are historical; Windows native agent execution uses the Multi-CLI bridge, not the gateway alone. / Las instrucciones históricas del gateway independiente aparecen abajo; la ejecución de agentes nativos Windows usa el bridge Multi-CLI. The tested installed combination is gateway 1.1.0-rc3 + bridge 2.3.0-rc1 (46 tools); this branch retains the rc2 gateway source (44 combined tools). Do not downgrade an existing gateway to update the bridge. / No reviertas un gateway existente por actualizar el bridge.
+
+
 **Servidor MCP local de control de infraestructura, preparado para Linux/Ubuntu/WSL2.**
 
 Implementación basada en Python 3.11+ y en la especificación MCP JSON-RPC, sin paquetes Python de terceros. Incluye transporte **stdio** y **Streamable HTTP stateless** (`POST /mcp`, respuestas `application/json`, sin servidor de notificaciones SSE). Implementa negociación `initialize` con versiones MCP `2025-11-25`, `2025-06-18` y `2025-03-26`. Los clientes MCP modernos que prueban `server/discover` reciben `Method not found` y deben hacer fallback a `initialize`; este servidor NO implementa directamente el ciclo `2026-07-28`.
