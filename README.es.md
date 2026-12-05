@@ -393,3 +393,16 @@ python "$Base\bridge.py" --config "$Base\config.json" ack-recovery --workspace $
 | Codex SKIP | Opcional; no bloquea Pax. |
 
 GO exige selfcheck/pruebas base, probe combinado de 35 herramientas, heartbeat real, raíz/workspace correctos, conexión remota real (si usas túnel) y un trabajo real de sesión nueva con exit 0 y evidencia independiente. No certifica despliegues productivos ni operaciones financieras. Para actualizar/rollback, detén servicios sin trabajos activos, respalda código/config/estado en privado, conserva versión anterior y perfil original, repite pruebas unitarias/descubrimiento/E2E antes de aceptar. El gateway anterior está documentado en [su README](ai-control-plane-mcp/README.md). Archivos históricos AI Loop son independientes de la integración MCP.
+
+
+## Perfiles SSH persistentes de solo lectura (p3r_server)
+
+Candidato opt-in. Reconciliar versión instalada y repositorio antes de instalar; no degradar un gateway más reciente. Utilizar `[ssh.hosts.p3r_server]` y clave de host confiable ya configurados localmente. `read_only_unit` opcional en la tabla del host debe ser el nombre real verificado del servicio systemd del recolector; habilita `collector_status`, que se añade con `--profile collector_status`. No admite logs crudos, comandos libres, rutas remotas ni argumentos del cliente. Desde la terminal local interactiva, con el mismo ACP_CONFIG y directorio de estado del gateway:
+
+```bash
+acp-mcp admin ssh-read-grant --host p3r_server --profile uptime --profile memory --profile disk_root --profile clock --minutes 10080
+acp-mcp admin ssh-read-status --host p3r_server
+acp-mcp admin ssh-read-revoke --host p3r_server
+```
+
+Escribir AUTHORIZE una vez por conjunto de perfiles. Duración por defecto: 7 días; máximo 30. SQLite conserva huella exacta de host/perfil/argumentos SSH y expiración entre reinicios. Cambios de destino/comando invalidan permisos. Revocar bloquea nuevas admisiones, no las ya admitidas. MCP no puede activar permisos. `ssh_command` arbitrario conserva aprobación individual exacta. Descubrir `ssh_read_profiles({"host":"p3r_server"})`; ejecutar `ssh_read_query({"host":"p3r_server","profile":"uptime"})` dos veces y verificar exit_code 0, mismo grant_id, sin request_id. Revisar `audit_recent` para activación, ADMITTED, resultado y denegación; sin credenciales ni salida en auditoría. Verificación estricta de host, sin forwarding ni PTY. Proteger código/configuración/estado locales contra escritores no confiables; política del gateway no equivale a sandbox del SO. Usar cuenta SSH de privilegio mínimo. No cambiar credenciales ni reiniciar servicios del VPS. Pruebas offline: `cd ai-control-plane-mcp && python -m unittest discover -s tests -v`. La aceptación real requiere activación local y VPS accesible.
