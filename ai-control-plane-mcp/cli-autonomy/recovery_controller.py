@@ -47,6 +47,9 @@ def submit(q,total,input_sha256,idempotency_key):
         hb=d.execute("SELECT value FROM meta WHERE key='heartbeat'").fetchone()
         cap=d.execute("SELECT value FROM meta WHERE key='recovery_protocol'").fetchone()
         if not hb or not cap or cap[0]!=PROTOCOL+hb[0] or not 0<=time.time()-float(hb[0])<15:raise ValueError("Compatible recovery worker required")
+        owner=d.execute("SELECT value FROM meta WHERE key='worker_identity'").fetchone()
+        identity=adaptive_lifecycle.worker_identity(json.loads(owner[0])) if owner else None
+        if not identity or not identity.get("verified") or identity.get("observed")!=float(hb[0]) or identity.get("version")!=q.version:raise ValueError("Compatible verified recovery worker required")
         pending=d.execute("SELECT count(*) FROM jobs WHERE status='QUEUED'").fetchone()[0]
         limit=q.c.get("max_pending_jobs",100)
         if limit is not None and pending>=limit:raise ValueError("Pending queue full")
@@ -114,6 +117,7 @@ def run(q,j):
                 r,ident=valid_job(q,d,j);epoch=r["epoch"]
                 current=d.execute("SELECT status FROM jobs WHERE id=?",(job,)).fetchone()
                 if not current or current[0]!="RUNNING" or r["phase"]!="RUNNING":raise ValueError("Inactive recovery claim")
+                if adaptive_cancel.pending(d,job):raise RuntimeError("Stop pending; no launch")
                 d.execute("INSERT INTO acp_recovery_attempt(job_id,epoch,owner_pid,owner_born,phase) VALUES(?,?,?,?,'LAUNCHING')",(job,epoch,owner,owner_born))
                 adaptive_lifecycle.launching(d,job)
             env={k:v for k,v in os.environ.items() if k.upper() in {"SYSTEMROOT","WINDIR","TEMP","TMP","TMPDIR","LANG","LC_ALL"}}
