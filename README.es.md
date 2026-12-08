@@ -600,3 +600,8 @@ python "$Base\bridge.py" --config "$Base\config.json" ack-recovery --workspace $
 | Codex SKIP | Opcional; no bloquea Pax. |
 
 GO exige selfcheck/pruebas base, probe combinado de 35 herramientas, heartbeat real, raíz/workspace correctos, conexión remota real (si usas túnel) y un trabajo real de sesión nueva con exit 0 y evidencia independiente. No certifica despliegues productivos ni operaciones financieras. Para actualizar/rollback, detén servicios sin trabajos activos, respalda código/config/estado en privado, conserva versión anterior y perfil original, repite pruebas unitarias/descubrimiento/E2E antes de aceptar. El gateway anterior está documentado en [su README](ai-control-plane-mcp/README.md). Archivos históricos AI Loop son independientes de la integración MCP.
+
+
+## Adaptive scheduler 2.4.1-rc1 / Scheduler adaptativo
+
+[Installation, DAG API, resource policy, monitor, qualification and limitations](ai-control-plane-mcp/cli-autonomy/ADAPTIVE-V241.md). Release candidate; do not downgrade with pending graphs.

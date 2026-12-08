@@ -17,6 +17,8 @@ class Policy:
     up_cooldown: float=10
     down_cooldown: float=120
     provider_slots: int|None=None
+    max_disk_io_bps: int|None=None
+    max_network_bps: int|None=None
     def __post_init__(self):
         if type(self.minimum) is not int or self.minimum<1: raise ValueError("minimum")
         if self.maximum is not None and (type(self.maximum) is not int or self.maximum<self.minimum): raise ValueError("maximum")
@@ -33,6 +35,8 @@ class Snapshot:
     disk_free: int
     vram_available: int|None=None
     sampled: float=0
+    disk_io_bps: int|None=None
+    network_bps: int|None=None
     def __post_init__(self):
         if self.cores<1 or not 0<=self.cpu_percent<=100 or not 0<=self.ram_available<=self.ram_total or self.disk_free<0: raise ValueError("invalid snapshot")
 
@@ -61,10 +65,15 @@ def snapshot(path):
     except ImportError:
         return None
     vm=psutil.virtual_memory()
-    # interval blocks briefly, preventing meaningless first zero CPU reading.
+    def counters():
+        d=psutil.disk_io_counters();n=psutil.net_io_counters()
+        return (d.read_bytes+d.write_bytes if d else None,n.bytes_sent+n.bytes_recv if n else None)
+    before=counters();started=time.monotonic()
     cpu=psutil.cpu_percent(interval=.1)
+    after=counters();dt=max(.001,time.monotonic()-started)
+    rates=[int((b-a)/dt) if a is not None and b is not None and b>=a else None for a,b in zip(before,after)]
     return Snapshot(psutil.cpu_count() or 1,cpu,vm.total,vm.available,
-                    shutil.disk_usage(path).free,sampled=time.time())
+                    shutil.disk_usage(path).free,sampled=time.time(),disk_io_bps=rates[0],network_bps=rates[1])
 
 def additional_capacity(policy,snap,cost,running=0,provider_running=0,reserved=None):
     """Conservative incremental headroom. Never revoke existing running jobs.
@@ -73,6 +82,8 @@ def additional_capacity(policy,snap,cost,running=0,provider_running=0,reserved=N
     GPU admissions fail closed when VRAM is unknown; no vendor is mandatory.
     """
     if snap is None: return 0,"metrics_unavailable"
+    for limit,value,label in ((policy.max_disk_io_bps,snap.disk_io_bps,'disk_io'),(policy.max_network_bps,snap.network_bps,'network')):
+        if limit is not None and (value is None or value>=limit):return 0,label+('_unknown' if value is None else '_pressure')
     if cost.vram and snap.vram_available is None:return 0,"gpu_metrics_unavailable"
     r=reserved or {}
     used=snap.cores*snap.cpu_percent/100

@@ -40,6 +40,8 @@ class AdaptivePolicy:
     up_cooldown: float = 10
     down_cooldown: float = 120
     provider_slots: int | None = None
+    max_disk_io_bps: int | None = None
+    max_network_bps: int | None = None
     enabled: bool = True
 
     def is_adaptive(self) -> bool:
@@ -58,6 +60,8 @@ class AdaptivePolicy:
             up_cooldown=self.up_cooldown,
             down_cooldown=self.down_cooldown,
             provider_slots=self.provider_slots,
+            max_disk_io_bps=self.max_disk_io_bps,
+            max_network_bps=self.max_network_bps,
         )
 
 
@@ -106,6 +110,9 @@ def _parse_adaptive_mapping(mapping: Mapping[str, Any], config: Mapping[str, Any
         if not _is_int(provider_slots) or provider_slots < 1:
             raise PolicyError("provider slots must be a positive integer")
 
+    io_limit=get('max_disk_io_bps',None);net_limit=get('max_network_bps',None)
+    for v in (io_limit,net_limit):
+        if v is not None and (not _is_int(v) or v<=0):raise PolicyError('IO/network ceilings must be positive integers or null')
     enabled = get("enabled", True)
     if type(enabled) is not bool: raise PolicyError("enabled must be boolean")
 
@@ -122,6 +129,8 @@ def _parse_adaptive_mapping(mapping: Mapping[str, Any], config: Mapping[str, Any
         up_cooldown=up_cooldown,
         down_cooldown=down_cooldown,
         provider_slots=provider_slots,
+        max_disk_io_bps=io_limit,
+        max_network_bps=net_limit,
         enabled=enabled,
     )
 

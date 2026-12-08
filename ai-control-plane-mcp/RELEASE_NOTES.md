@@ -46,3 +46,8 @@
 - Command jobs are monitored while the server process is alive; post-crash final exit code may be unknown.
 - No direct access to normal ChatGPT Web chat messages/history. Workspace Agent API can queue and inspect status, not retrieve generated content.
 - Strict per-action manual approvals intentionally add friction to privileged operations.
+
+
+## Adaptive scheduler 2.4.1-rc1 / Scheduler adaptativo
+
+[Installation, DAG API, resource policy, monitor, qualification and limitations](cli-autonomy/ADAPTIVE-V241.md). Release candidate; do not downgrade with pending graphs.

@@ -17,6 +17,13 @@ class ResourceTests(unittest.TestCase):
     def test_reservations(self):
         s=Snapshot(16,10,32*GIB,20*GIB,100*GIB)
         self.assertEqual(additional_capacity(Policy(),s,PROFILES["llm"],reserved={"ram":30*GIB})[0],0)
+    def test_io_network_limits(self):
+        from dataclasses import replace
+        from adaptive_resources import Policy,Snapshot,Cost,additional_capacity,GIB
+        x=Snapshot(16,1,32*GIB,24*GIB,100*GIB,disk_io_bps=500,network_bps=100)
+        self.assertEqual(additional_capacity(Policy(max_disk_io_bps=500),x,Cost()),(0,"disk_io_pressure"))
+        self.assertEqual(additional_capacity(Policy(max_network_bps=100),x,Cost()),(0,"network_pressure"))
+        self.assertEqual(additional_capacity(Policy(max_network_bps=100),replace(x,network_bps=None),Cost()),(0,"network_unknown"))
     def test_unknown_metrics(self):
         self.assertEqual(additional_capacity(Policy(),None,PROFILES["llm"])[0],0)
     def test_hysteresis(self):

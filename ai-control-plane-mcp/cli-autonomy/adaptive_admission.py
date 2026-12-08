@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping, Any, Optional
 
 from adaptive_resources import Policy as ResourcePolicy, Snapshot, Cost, Scale, additional_capacity, snapshot as os_snapshot
@@ -53,6 +53,7 @@ class AdaptiveAdmission:
         self.idle_since = None
         self.scale = Scale(self.policy.as_resources_policy(),clock) if self.policy and self.policy.is_adaptive() else None
         self.last_snapshot = None
+        self._metric_cache = {}
 
     # -- config / policy -------------------------------------------------
 
@@ -67,7 +68,15 @@ class AdaptiveAdmission:
     def observe(self, path: str) -> Optional[Snapshot]:
         """Return a fresh OS snapshot, or None if metrics are unavailable/stale."""
         try:
-            return os_snapshot(path)
+            volume=os.stat(path).st_dev
+            cached=self._metric_cache.get(volume)
+            # Reuse only a very recent sample; transactional reservations account
+            # for admitted jobs not yet reflected in OS measurements.
+            if cached is not None and 0<=time.time()-cached.sampled<=.5:
+                return cached
+            snap=os_snapshot(path)
+            if snap is not None:self._metric_cache[volume]=snap
+            return snap
         except Exception:
             return None
 
@@ -99,6 +108,9 @@ class AdaptiveAdmission:
             raise AdmissionDenied("policy_parse_failed")
 
         snap = self.observe(path)
+        if snap is not None and cost.vram and snap.vram_available is None:
+            from adaptive_gpu import available_vram
+            snap=replace(snap,vram_available=available_vram())
         self.last_snapshot = snap
         if snap is None or not 0 <= time.time()-snap.sampled <= 5:
             # Stale/missing metrics: deny new adaptive admissions safely.

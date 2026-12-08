@@ -287,3 +287,8 @@ Para actualizar: detén sesiones y confirma ausencia de jobs activos o acciones 
 ## 9. HTTP y acceso remoto opcionales
 
 STDIO es el transporte local recomendado. Si un cliente local exige HTTP, usa el endpoint stateless JSON POST `/mcp` solo en loopback, token bearer generado por el operador en `ACP_HTTP_BEARER_TOKEN` (mínimo 24 caracteres), sin binding público y `allowed_origins` exactos para clientes navegador. Arranca `./bin/acp-mcp serve http` como usuario dedicado. No hay flujo SSE independiente. Para ChatGPT remoto, consulta documentación oficial vigente de planes/workspaces elegibles, MCP personalizado y Secure MCP Tunnel; no expongas directamente el servidor ni intentes eludir controles de acceso de la plataforma. Este código no es un servidor OAuth y no puede enviar mensajes arbitrarios a chats normales de ChatGPT ni recuperar su historial. Workspace Agent trigger/status es opcional y no devuelve texto generado. Las pruebas locales no implican aceptación de ChatGPT remoto, SSH/Docker reales ni integración conjunta Pax/Temporal/Graph Execution.
+
+
+## Adaptive scheduler 2.4.1-rc1 / Scheduler adaptativo
+
+[Installation, DAG API, resource policy, monitor, qualification and limitations](../cli-autonomy/ADAPTIVE-V241.md). Release candidate; do not downgrade with pending graphs.

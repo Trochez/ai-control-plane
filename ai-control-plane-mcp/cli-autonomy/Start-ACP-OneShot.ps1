@@ -5,7 +5,7 @@ param(
     [ValidateRange(0,65535)][int]$ProviderPort = 0,
     [ValidateRange(15,180)][int]$StartupTimeoutSeconds = 45,
     [string]$TempDir = '',
-    [ValidateSet(0,39,42,44,46)][int]$ExpectedTools = 0,
+    [ValidateSet(0,39,41,42,44,46,48)][int]$ExpectedTools = 0,
     [string]$CLI = '',
     [switch]$ChooseCLI,
     [switch]$SelectOnly,
@@ -44,15 +44,6 @@ function Get-Tunnels {
     Get-Process -Name tunnel-client -ErrorAction SilentlyContinue
 }
 try {
-    if ($Elevated) {
-        if ([Console]::IsInputRedirected) {throw 'Elevated startup must be initiated from a local interactive administrator terminal.'}
-        $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
-        $principal=New-Object Security.Principal.WindowsPrincipal($identity)
-        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'Open PowerShell as Administrator and rerun with -Elevated.'}
-        if (@(Get-WorkerProcesses).Count -gt 0 -or @(Get-Tunnels).Count -gt 0) {throw 'Elevated startup requires stopped ACP worker and tunnel; drain jobs first.'}
-        Write-Warning 'Administrator worker and Forge inherit elevated OS privileges. Use only with trusted jobs and workspaces.'
-        Write-Host 'ELEVATED_LAUNCHER_TOKEN=PASS'
-    }
     foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe)) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing: $f" }
     }
@@ -91,7 +82,15 @@ try {
     if (@($selection.available_adapters).Count -eq 0) {throw 'No registered executable available'}
     Write-Host "ACTIVE_CLI=$($selection.default_adapter)"
     if ($SelectOnly) {Write-Host 'CLI_SELECTION=PASS';return}
-
+    if ($Elevated) {
+        if ([Console]::IsInputRedirected) {throw 'Elevated startup must be initiated from a local interactive administrator terminal.'}
+        $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+        $principal=New-Object Security.Principal.WindowsPrincipal($identity)
+        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'Open PowerShell as Administrator and rerun with -Elevated.'}
+        if (@(Get-WorkerProcesses).Count -gt 0 -or @(Get-Tunnels).Count -gt 0) {throw 'Elevated startup requires stopped ACP worker and tunnel; drain jobs first.'}
+        Write-Warning 'Administrator worker and Forge inherit elevated OS privileges. Use only with trusted jobs and workspaces.'
+        Write-Host 'ELEVATED_LAUNCHER_TOKEN=PASS'
+    }
     $config = Get-Content -LiteralPath $Cfg -Raw | ConvertFrom-Json -ErrorAction Stop
     if (-not $config.enabled) { throw 'Local autonomous agents are not enabled.' }
     if ($config.adapters.PSObject.Properties['forge']) {

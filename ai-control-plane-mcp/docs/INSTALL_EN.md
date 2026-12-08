@@ -287,3 +287,8 @@ For upgrade: stop client sessions and confirm there are no active jobs or pendin
 ## 9. Optional HTTP and remote access
 
 STDIO is the recommended local transport. If a local client requires HTTP, use the loopback-only stateless JSON POST `/mcp`, with an operator-generated bearer token in `ACP_HTTP_BEARER_TOKEN` (minimum 24 characters), no public binding, and exact `allowed_origins` for browser clients. Start `./bin/acp-mcp serve http` as the service account. No standalone SSE stream is implemented. For remote ChatGPT integration, consult the current official documentation for eligible workspace plans, custom MCP servers and Secure MCP Tunnel; do not expose this server directly or attempt to bypass platform access controls. This code is not an OAuth authorization server and cannot send arbitrary messages to a normal ChatGPT conversation or read its history. Workspace Agent trigger/status is optional and cannot return response text. No remote ChatGPT, live SSH/Docker or combined Pax/Temporal/Graph Execution acceptance is implied by local tests.
+
+
+## Adaptive scheduler 2.4.1-rc1 / Scheduler adaptativo
+
+[Installation, DAG API, resource policy, monitor, qualification and limitations](../cli-autonomy/ADAPTIVE-V241.md). Release candidate; do not downgrade with pending graphs.

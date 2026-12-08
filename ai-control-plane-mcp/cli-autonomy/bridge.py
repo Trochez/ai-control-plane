@@ -2,11 +2,11 @@
 import argparse, concurrent.futures, contextlib, hashlib, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 import research_policy
-import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources
-import threading
+import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources, adaptive_dag, adaptive_safety
+import threading, shutil
 import inactivity_watchdog as watchdog
 
-VERSION = "2.4.0-rc1"
+VERSION = "2.4.1-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -28,6 +28,9 @@ def load(path):
     c=json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if c.get("enabled") is not True: raise ValueError("Local policy not enabled")
     adaptive_policy.parse_adaptive_policy(c)
+    adaptive_safety.declarations(c)
+    max_pending=c.get("max_pending_jobs",100)
+    if max_pending is not None and (type(max_pending) is not int or max_pending<1): raise ValueError("Invalid pending queue limit")
     if type(c["timeout_seconds"]) is not int or not 10<=c["timeout_seconds"]<=7200: raise ValueError("Invalid timeout")
     config=Path(path).resolve(strict=True); source=Path(__file__).resolve()
     state=Path(c["state_dir"]).resolve()
@@ -59,6 +62,7 @@ class Queue:
         self.c=c; self.path=Path(c["state_dir"])/"jobs-v2.sqlite3"
         with self.db() as db: db.executescript(SCHEMA)
         with self.db(True) as db: adaptive_schema.migrate(db)
+        self.resource_declarations=adaptive_safety.declarations(c)
         self.admission=adaptive_admission.AdaptiveAdmission(c)
         self.policy=adaptive_policy.parse_adaptive_policy(c)
         self.policy_error=None
@@ -98,10 +102,14 @@ class Queue:
         if j.get("native_id"): return None
         with self.db(True) as d:
             old=j["adapter"]; new=self.alternative(old,excluded)
-            if not new: return None
+            if not new or (self.policy.is_adaptive() and not adaptive_safety.eligible(d,new)): return None
             row=d.execute("SELECT status,adapter FROM jobs WHERE id=?",(j["id"],)).fetchone()
             if not row or row["status"]!="RUNNING" or row["adapter"]!=old: return None
             d.execute("UPDATE jobs SET adapter=? WHERE id=?",(new,j["id"]))
+            d.execute("UPDATE adaptive_reservations SET adapter=? WHERE job_id=? AND status='reserved'",(new,j["id"]))
+            if self.policy.is_adaptive():
+                d.execute("UPDATE acp_provider_backoff SET probe_job=NULL WHERE probe_job=?",(j["id"],))
+                adaptive_safety.probe(d,new,j["id"])
             d.execute("UPDATE sessions SET adapter=? WHERE id=? AND native_id IS NULL",(new,j["session"]))
             if self.active(d)==old: self.change(d,new,"pre-launch failure; no process started",j["id"])
             else: d.execute("INSERT INTO adapter_events(ts,old,new,reason,job) VALUES(?,?,?,?,?)",(time.time(),old,new,"pre-launch fallback",j["id"]))
@@ -118,34 +126,48 @@ class Queue:
         if not isinstance(idempotency_key,str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{8,128}",idempotency_key): raise ValueError("Invalid idempotency key")
         if session_id is not None and not isinstance(session_id,str): raise ValueError("Invalid session")
         with self.db(True) as d:
-            session=d.execute("SELECT * FROM sessions WHERE id=?",(session_id,)).fetchone() if session_id else None
-            requested=adapter
-            digest="v23:"+hashlib.sha256(js([workspace,prompt,session_id,requested]).encode()).hexdigest()
-            old=d.execute("SELECT * FROM jobs WHERE idem=?",(idempotency_key,)).fetchone()
-            if old:
-                legacy=hashlib.sha256(js([workspace,prompt,session_id,requested or old["adapter"]]).encode()).hexdigest()
-                if old["digest"] not in (digest,legacy): raise ValueError("Idempotency conflict")
-                return self.public(old)
-            active=self.active(d)
-            if requested and requested!=active: raise ValueError("CLI not selected locally")
-            if session_id and (not session or session["adapter"]!=active): raise ValueError("Session belongs to another CLI; select it locally or start a new session")
-            adapter=active
-            if not session_id and not self.available(adapter):
-                new=self.alternative(adapter)
-                if not new: raise ValueError("No available CLI")
-                self.change(d,new,"selected executable unavailable")
-                adapter=new
-            if not self.available(adapter): raise ValueError("Selected CLI unavailable")
-            if d.execute("SELECT count(*) FROM jobs WHERE status='QUEUED'").fetchone()[0]>=100: raise ValueError("Pending queue full")
-            if session_id:
-                if not session or session["workspace"]!=workspace or session["adapter"]!=adapter or not session["native_id"]: raise ValueError("Session not ready or mismatched")
-                last=d.execute("SELECT status FROM jobs WHERE session=? ORDER BY created DESC LIMIT 1",(session_id,)).fetchone()
-                if not last or last[0]!="SUCCEEDED": raise ValueError("Session has unfinished or unsuccessful turn")
-                if self.c["adapters"][adapter]["session_mode"]=="none": raise ValueError("Adapter is stateless")
-            else:
-                session_id=uid(); d.execute("INSERT INTO sessions VALUES(?,?,?,NULL)",(session_id,workspace,adapter))
-            jid=uid(); d.execute("INSERT INTO jobs(id,idem,digest,session,workspace,adapter,prompt,status,created) VALUES(?,?,?,?,?,?,?,?,?)",(jid,idempotency_key,digest,session_id,workspace,adapter,prompt,"QUEUED",time.time()))
-            return self.public(d.execute("SELECT * FROM jobs WHERE id=?",(jid,)).fetchone())
+            return self._submit(d,workspace,prompt,idempotency_key,session_id,adapter)
+    def _submit(self,d,workspace,prompt,idempotency_key,session_id,adapter):
+        session=d.execute("SELECT * FROM sessions WHERE id=?",(session_id,)).fetchone() if session_id else None
+        requested=adapter
+        digest="v23:"+hashlib.sha256(js([workspace,prompt,session_id,requested]).encode()).hexdigest()
+        old=d.execute("SELECT * FROM jobs WHERE idem=?",(idempotency_key,)).fetchone()
+        if old:
+            legacy=hashlib.sha256(js([workspace,prompt,session_id,requested or old["adapter"]]).encode()).hexdigest()
+            if old["digest"] not in (digest,legacy): raise ValueError("Idempotency conflict")
+            return self.public(old)
+        active=self.active(d)
+        if requested and requested!=active: raise ValueError("CLI not selected locally")
+        if session_id and (not session or session["adapter"]!=active): raise ValueError("Session belongs to another CLI; select it locally or start a new session")
+        adapter=active
+        if not session_id and not self.available(adapter):
+            new=self.alternative(adapter)
+            if not new: raise ValueError("No available CLI")
+            self.change(d,new,"selected executable unavailable")
+            adapter=new
+        if not self.available(adapter): raise ValueError("Selected CLI unavailable")
+        pending=d.execute("SELECT count(*) FROM jobs WHERE status='QUEUED'").fetchone()[0]
+        bound=self.c.get("max_pending_jobs",100)
+        # Disk admission is deliberately independent of the execution slot budget.
+        if bound is not None and pending>=bound: raise ValueError("Pending queue full")
+        if self.policy.is_adaptive() and shutil.disk_usage(self.c["state_dir"]).free-self.policy.reserve_disk<(pending+1)*65536:
+            raise ValueError("Insufficient queue storage headroom")
+        if session_id:
+            if not session or session["workspace"]!=workspace or session["adapter"]!=adapter or not session["native_id"]: raise ValueError("Session not ready or mismatched")
+            last=d.execute("SELECT status FROM jobs WHERE session=? ORDER BY created DESC LIMIT 1",(session_id,)).fetchone()
+            if not last or last[0]!="SUCCEEDED": raise ValueError("Session has unfinished or unsuccessful turn")
+            if self.c["adapters"][adapter]["session_mode"]=="none": raise ValueError("Adapter is stateless")
+        else:
+            session_id=uid(); d.execute("INSERT INTO sessions VALUES(?,?,?,NULL)",(session_id,workspace,adapter))
+        jid=uid(); d.execute("INSERT INTO jobs(id,idem,digest,session,workspace,adapter,prompt,status,created) VALUES(?,?,?,?,?,?,?,?,?)",(jid,idempotency_key,digest,session_id,workspace,adapter,prompt,"QUEUED",time.time()))
+        return self.public(d.execute("SELECT * FROM jobs WHERE id=?",(jid,)).fetchone())
+    def submit_graph(self,nodes,idempotency_key,adapter=None):
+        with self.db(True) as d:
+            return adaptive_dag.submit(self,d,nodes,idempotency_key,adapter,uid)
+    def graph_status(self,graph_id):
+        with self.db() as d:
+            d.execute("BEGIN")
+            return adaptive_dag.snapshot(d,graph_id)
     @staticmethod
     def public(r,output=False):
         keys=["id","session","workspace","adapter","status","created","finished","code"]
@@ -179,42 +201,57 @@ class Queue:
         return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":active,"configured_default":self.c["default_adapter"],"available_adapters":[n for n in self.c["adapters"] if self.available(n)],"adapter_events":events,"fallback_policy":"pre-launch retry; after launch future jobs only","worker_alive":age is not None and 0<=age<15,"blocked_workspaces":blocked,"workers":runtime.get("target",self.policy.workers) if self.policy.is_adaptive() else self.policy.workers,"scheduler_mode":self.policy.mode,"max_workers":self.policy.maximum if self.policy.is_adaptive() else self.policy.workers,"scheduler_runtime":runtime,"running":running,"pending":pending,"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
     def heartbeat(self):
         with self.db(True) as d:
-            d.execute("INSERT OR REPLACE INTO meta VALUES('heartbeat',?)",(str(time.time()),))
+            stamp=str(time.time())
+            d.execute("INSERT OR REPLACE INTO meta VALUES('heartbeat',?)",(stamp,))
             d.execute("INSERT OR REPLACE INTO meta VALUES('watchdog_mode','inactivity-v1')")
+            d.execute("INSERT OR REPLACE INTO meta VALUES('scheduler_protocol',?)",("dag-v1:"+stamp,))
     def recover(self):
         with self.db(True) as d:
             d.execute("UPDATE jobs SET status='INTERRUPTED',finished=?,error='Worker restarted; inspect before retry' WHERE status='RUNNING'",(time.time(),))
             d.execute("UPDATE adaptive_reservations SET status='released' WHERE status='reserved' AND job_id IN (SELECT id FROM jobs WHERE status IN ('SUCCEEDED','FAILED','CANCELLED') OR id IN (SELECT job FROM recovery))")
+            adaptive_safety.reconcile(d)
     def ack(self,workspace):
         if workspace not in self.c["workspaces"]: raise ValueError("Unknown workspace")
         with self.db(True) as d:
             d.execute("INSERT OR IGNORE INTO recovery SELECT id FROM jobs WHERE workspace=? AND status IN ('INTERRUPTED','TIMED_OUT')",(workspace,))
             d.execute("UPDATE adaptive_reservations SET status='released' WHERE status='reserved' AND job_id IN (SELECT job FROM recovery)")
+            adaptive_safety.reconcile(d)
     def claim(self):
         with self.db(True) as d:
+            adaptive_dag.propagate(d)
             running=d.execute("SELECT count(*) FROM jobs WHERE status='RUNNING'").fetchone()[0]
             pending=d.execute("SELECT count(*) FROM jobs WHERE status='QUEUED'").fetchone()[0]
             if self.policy_error: return None
             if not self.policy.is_adaptive() and running>=self.policy.workers: return None
-            r=d.execute("""SELECT j.*,s.native_id FROM jobs j JOIN sessions s ON s.id=j.session WHERE j.status='QUEUED' AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.workspace=j.workspace AND (a.status='RUNNING' OR (a.status IN ('INTERRUPTED','TIMED_OUT') AND a.id NOT IN (SELECT job FROM recovery)))) ORDER BY j.created LIMIT 1""").fetchone()
-            if not r: return None
-            if r["workspace"] not in self.c["workspaces"] or r["adapter"] not in self.c["adapters"]:
-                d.execute("UPDATE jobs SET status='CANCELLED',finished=?,error='Policy removed' WHERE id=?",(time.time(),r["id"])); return None
-            if self.policy.is_adaptive():
-                # Arbitrary CLI jobs are conservatively classified unless operator explicitly sets a profile.
-                profile=self.c.get("workload_profiles",{}).get(r["workspace"],"unknown")
-                cost=adaptive_resources.PROFILES.get(profile,adaptive_resources.PROFILES["unknown"])
-                try:
-                    dec=self.admission.admit(d,r["id"],r["workspace"],r["adapter"],cost,self.c["workspaces"][r["workspace"]],running,pending)
-                    self.record_adaptive(d,running,pending,dec.headroom,dec.target,dec.reason)
-                    if not dec.admitted: return None
-                except adaptive_admission.AdmissionDenied as e:
-                    self.record_adaptive(d,running,pending,0,self.admission.scale_target,str(e))
-                    return None
-            d.execute("UPDATE jobs SET status='RUNNING' WHERE id=?",(r["id"],)); return dict(r)
+            candidates=d.execute("""SELECT j.*,s.native_id FROM jobs j JOIN sessions s ON s.id=j.session LEFT JOIN acp_graph_nodes n ON n.job_id=j.id WHERE j.status='QUEUED'
+              AND NOT EXISTS(SELECT 1 FROM acp_graph_edges e LEFT JOIN jobs p ON p.id=e.prerequisite WHERE e.job_id=j.id AND (p.id IS NULL OR p.status!='SUCCEEDED'))
+              AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.workspace=j.workspace AND (a.status='RUNNING' OR (a.status IN ('INTERRUPTED','TIMED_OUT') AND a.id NOT IN (SELECT job FROM recovery))))
+              ORDER BY CASE WHEN j.created<=?-900 THEN 0 ELSE 1 END,
+              CASE WHEN j.created<=?-900 THEN j.created ELSE -(COALESCE(n.priority,0)+CAST(MAX(0,?-j.created)/60 AS INTEGER)) END,j.created,j.id""",(time.time(),time.time(),time.time())).fetchall()
+            for r in candidates:
+                if r["workspace"] not in self.c["workspaces"] or r["adapter"] not in self.c["adapters"]:
+                    d.execute("UPDATE jobs SET status='CANCELLED',finished=?,error='Policy removed' WHERE id=?",(time.time(),r["id"])); continue
+                resources=self.resource_declarations.get(r["workspace"],{})
+                if adaptive_safety.conflict(d,resources): continue
+                if self.policy.is_adaptive() and not adaptive_safety.eligible(d,r["adapter"]): continue
+                if self.policy.is_adaptive():
+                    # Arbitrary CLI jobs are conservatively classified unless operator explicitly sets a profile.
+                    profile=self.c.get("workload_profiles",{}).get(r["workspace"],"unknown")
+                    cost=adaptive_resources.PROFILES.get(profile,adaptive_resources.PROFILES["unknown"])
+                    try:
+                        dec=self.admission.admit(d,r["id"],r["workspace"],r["adapter"],cost,self.c["workspaces"][r["workspace"]],running,pending)
+                        self.record_adaptive(d,running,pending,dec.headroom,dec.target,dec.reason)
+                        if not dec.admitted: continue
+                    except adaptive_admission.AdmissionDenied as e:
+                        self.record_adaptive(d,running,pending,0,self.admission.scale_target,str(e))
+                        continue
+                if not adaptive_safety.acquire(d,r["id"],resources): raise RuntimeError("Atomic lock invariant violated")
+                if self.policy.is_adaptive(): adaptive_safety.probe(d,r["adapter"],r["id"])
+                d.execute("UPDATE jobs SET status='RUNNING' WHERE id=?",(r["id"],)); return dict(r)
+            return None
     def record_adaptive(self,d,running,pending,headroom,target,reason):
         snap=self.admission.last_snapshot
-        data={"running":running,"pending":pending,"headroom":headroom,"target":target,"reason":reason,"observed":time.time(),"cpu_percent":snap.cpu_percent if snap else None,"ram_available":snap.ram_available if snap else None,"disk_free":snap.disk_free if snap else None}
+        data={"running":running,"pending":pending,"headroom":headroom,"target":target,"reason":reason,"observed":time.time(),"cpu_percent":snap.cpu_percent if snap else None,"ram_available":snap.ram_available if snap else None,"disk_free":snap.disk_free if snap else None,"vram_available":snap.vram_available if snap else None,"disk_io_bps":snap.disk_io_bps if snap else None,"network_bps":snap.network_bps if snap else None}
         d.execute("INSERT OR REPLACE INTO meta VALUES('adaptive_runtime',?)",(js(data),))
     def refresh_policy(self):
         path=self.c.get("_config_path")
@@ -254,6 +291,8 @@ class Queue:
             d.execute("UPDATE jobs SET status=?,finished=?,code=?,answer=?,error=? WHERE id=? AND status='RUNNING'",(status,time.time(),code,scrub(answer)[-16000:],scrub(error)[-16000:],j["id"]))
             if status=="SUCCEEDED" and native_id: d.execute("UPDATE sessions SET native_id=? WHERE id=?",(native_id,j["session"]))
             if status in ("SUCCEEDED","FAILED","CANCELLED"): adaptive_schema.release_reservation(d,j["id"])
+            if self.policy.is_adaptive(): adaptive_safety.outcome(d,j["adapter"],j["id"],status,error)
+            else: adaptive_safety.reconcile(d)
 
 def render(a,j):
     native=j.get("native_id")
@@ -403,6 +442,8 @@ TOOLS=[
 spec("agent_info","Read local adapter policy and worker health",{}),
 spec("agent_submit","Queue a prompt for an operator-configured CLI and workspace; agent may use its locally configured coding tools.",{"workspace":S,"prompt":S,"idempotency_key":S,"session_id":S,"adapter":S},("workspace","prompt","idempotency_key"),False),
 spec("agent_status","Read job state",{"job_id":S},("job_id",)),
+spec("agent_submit_graph","Atomically queue independent sessions with a DAG of prerequisites; requires graph-aware worker",{"nodes":{"type":"array","items":{"type":"object","properties":{"name":S,"workspace":S,"prompt":S,"depends_on":{"type":"array","items":S},"depends_on_jobs":{"type":"array","items":S},"priority":{"type":"integer"}},"required":["name","workspace","prompt"],"additionalProperties":False}},"idempotency_key":S,"adapter":S},("nodes","idempotency_key"),False),
+spec("agent_graph_status","Read persisted dependencies, status and evidence-based critical path",{"graph_id":S},("graph_id",)),
 spec("agent_result","Read final answer and diagnostics",{"job_id":S},("job_id",)),
 spec("agent_list_jobs","List jobs",{"limit":{"type":"integer","minimum":1,"maximum":100}}),
 spec("agent_cancel_queued","Cancel only queued work",{"job_id":S},("job_id",),False),
@@ -440,7 +481,7 @@ def dispatch(q,legacy,r):
             if set(t["name"] for t in res["result"]["tools"]) & set(t["name"] for t in TOOLS): raise ValueError("Tool name collision")
             res["result"]["tools"]+=TOOLS
         return res
-    handlers={"agent_info":q.info,"agent_submit":q.submit,"agent_status":q.status,"agent_result":lambda job_id:q.status(job_id,True),"agent_list_jobs":q.list,"agent_cancel_queued":q.cancel,
+    handlers={"agent_info":q.info,"agent_submit":q.submit,"agent_submit_graph":q.submit_graph,"agent_graph_status":q.graph_status,"agent_status":q.status,"agent_result":lambda job_id:q.status(job_id,True),"agent_list_jobs":q.list,"agent_cancel_queued":q.cancel,
               "research_grants":lambda:research_policy.grants(q.c),
               "research_read":lambda workspace,path:research_policy.read(q.c,workspace,path),
               "research_write":lambda workspace,path,content,expected_sha256:research_policy.write(q.c,workspace,path,content,expected_sha256),

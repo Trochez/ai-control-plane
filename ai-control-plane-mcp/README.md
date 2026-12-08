@@ -280,3 +280,8 @@ La implementación es local-first y evita dependencias de pago para operaciones 
 ## Nota de compatibilidad v1.0.1 para WSL / DrvFs
 
 Se ha corregido `write_file` al crear archivos nuevos en `/mnt/d`: no repite `chmod` después de `mkstemp`, que ya solicita modo 0600. En reemplazos de archivos existentes se mantiene `chmod` y la protección SHA. Ver `PATCH_NOTES_v1.0.1.md`.
+
+
+## Adaptive scheduler 2.4.1-rc1
+
+[Installation, graph API, resource policy and qualification](cli-autonomy/ADAPTIVE-V241.md). Release candidate; never downgrade with pending graphs.

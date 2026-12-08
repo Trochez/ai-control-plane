@@ -1,7 +1,7 @@
 name: Research policy checks
 on:
   push:
-    branches: [feat/workspace-research-policy-v2, feat/multi-cli-router-v23, main]
+    branches: [feat/workspace-research-policy-v2, feat/multi-cli-router-v23, feat/adaptive-scheduler-v3, main]
   pull_request:
     paths:
       - "ai-control-plane-mcp/**"
@@ -19,14 +19,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install test dependencies
+        run: python -m pip install 'psutil>=5.9,<8'
       - name: Compile and test
         working-directory: ai-control-plane-mcp/cli-autonomy
         run: |
           python -m py_compile bridge.py research_policy.py cli_registry.py test_bridge.py test_research_policy.py test_multicli.py
-          python -m unittest -v test_bridge test_research_policy test_multicli
+          python -m unittest discover -v -p 'test_*.py'
       - name: Parse local root launcher
         working-directory: ai-control-plane-mcp/cli-autonomy
-        run: bash -n Start-ACP-Root.sh
+        run: bash -n Start-ACP-Root.sh && bash -n Start-ACP-RootWorker.sh
       - name: Gateway tests
         working-directory: ai-control-plane-mcp
         run: python -m unittest discover -s tests -v
@@ -40,11 +42,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install test dependencies
+        run: python -m pip install 'psutil>=5.9,<8'
       - name: Compile and test native Windows bridge
         working-directory: ai-control-plane-mcp/cli-autonomy
         run: |
           python -m py_compile bridge.py research_policy.py cli_registry.py test_bridge.py test_research_policy.py test_multicli.py
-          python -m unittest -v test_bridge test_research_policy test_multicli
+          python -m unittest discover -v -p 'test_*.py'
       - name: Parse Windows PowerShell scripts
         shell: powershell
         working-directory: ai-control-plane-mcp/cli-autonomy
