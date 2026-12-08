@@ -49,7 +49,11 @@ def register(path,forge_path=None,forge_only=False):
     q=bridge.Queue(bridge.load(path))
     # Local caller must also verify that worker and stdio gateway are stopped.
     with q.db(True) as db:
-        if db.execute("SELECT count(*) FROM jobs WHERE status IN ('QUEUED','RUNNING')").fetchone()[0]: raise ValueError("Queue not drained")
+        if db.execute("SELECT count(*) FROM jobs WHERE status IN ('QUEUED','RUNNING')").fetchone()[0]:
+            if forge_path or forge_only or not q.available(q.active(db)):
+                raise ValueError("Queue not drained; explicit registration or unavailable active executable")
+            print("CLI_REGISTRY_REUSED: pending jobs; no registry mutation")
+            return
         discover(c,forge_path,forge_only)
         if forge_only and "forge" not in c["adapters"]: raise ValueError("Forge unavailable")
         fd,tmp=tempfile.mkstemp(prefix="config.",suffix=".json",dir=path.parent)

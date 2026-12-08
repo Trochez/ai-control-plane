@@ -68,6 +68,17 @@ class MultiCLI(unittest.TestCase):
             argv=self.c["adapters"]["forge"][kind]
             self.assertEqual(argv.count("--mode"),1)
             self.assertEqual(argv[argv.index("--mode")+1],"bypass")
+    def test_pending_registry_reuses_config(self):
+        from cli_registry import register
+        path=Path(self.tmp.name)/"config.json"
+        path.write_text(json.dumps(self.c),encoding="utf-8")
+        j=self.submit()
+        before=path.read_bytes()
+        with patch("cli_registry.discover",side_effect=AssertionError("must not rediscover")):
+            register(path)
+            with self.assertRaises(ValueError):register(path,forge_path=sys.executable)
+        self.assertEqual(path.read_bytes(),before)
+        self.assertEqual(self.q.status(j["id"])["status"],"QUEUED")
     def test_registry_migrates_existing_forge(self):
         a=self.c["adapters"]["forge"]
         a["result_format"]="forge-json"
