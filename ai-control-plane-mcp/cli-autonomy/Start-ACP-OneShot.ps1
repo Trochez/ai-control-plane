@@ -5,7 +5,7 @@ param(
     [ValidateRange(0,65535)][int]$ProviderPort = 0,
     [ValidateRange(15,180)][int]$StartupTimeoutSeconds = 45,
     [string]$TempDir = '',
-    [ValidateSet(0,39,41,42,44,46,48)][int]$ExpectedTools = 0,
+    [ValidateSet(0,39,41,42,44,45,46,47,48,49)][int]$ExpectedTools = 0,
     [string]$CLI = '',
     [switch]$ChooseCLI,
     [switch]$SelectOnly,

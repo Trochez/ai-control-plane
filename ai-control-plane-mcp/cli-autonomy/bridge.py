@@ -7,7 +7,7 @@ import threading, shutil
 import adapter_preference, adaptive_cancel, acp_unit_progress
 import inactivity_watchdog as watchdog
 
-VERSION = "2.4.4-rc1"
+VERSION = "2.4.5-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -209,6 +209,9 @@ class Queue:
         with self.db(True) as d:
             if d.execute("UPDATE jobs SET status='CANCELLED',finished=? WHERE id=? AND status='QUEUED'",(time.time(),job_id)).rowcount!=1: raise ValueError("Only queued jobs may be cancelled")
         return self.status(job_id)
+    def scheduler_snapshot(self,workspace=None):
+        from scheduler_snapshot import snapshot
+        return snapshot(self,workspace)
     def info(self):
         with self.db() as d:
             h=d.execute("SELECT value FROM meta WHERE key='heartbeat'").fetchone()
@@ -293,7 +296,7 @@ class Queue:
             new=adaptive_policy.parse_adaptive_policy(raw)
             if new.mode!=self.policy.mode: raise ValueError("Changing scheduler mode requires worker restart")
             if new!=self.policy:
-                self.c["adaptive_scheduler"]=raw.get("adaptive_scheduler",raw["workers"]) if new.is_adaptive() else raw["workers"]
+                self.c["adaptive_scheduler"]=raw.get("adaptive_scheduler",raw.get("workers")) if new.is_adaptive() else raw["workers"]
                 self.policy=new
                 self.admission=adaptive_admission.AdaptiveAdmission(self.c)
             self.policy_error=None
@@ -498,6 +501,7 @@ def spec(name,description,props,required=(),read=True):
     return {"name":name,"description":description,"inputSchema":{"type":"object","properties":props,"required":list(required),"additionalProperties":False},"annotations":{"readOnlyHint":read,"destructiveHint":not read,"idempotentHint":True,"openWorldHint":not read}}
 TOOLS=[
 spec("agent_info","Read local adapter policy and worker health",{}),
+spec("agent_scheduler_snapshot","Read active jobs, worker identity, reservations, queue causes, measured units and ETA; no mutation",{"workspace":S}),
 spec("agent_submit","Queue a prompt for an operator-configured CLI and workspace; agent may use its locally configured coding tools.",{"workspace":S,"prompt":S,"idempotency_key":S,"session_id":S,"adapter":S},("workspace","prompt","idempotency_key"),False),
 spec("agent_status","Read job state",{"job_id":S},("job_id",)),
 spec("agent_submit_graph","Atomically queue independent sessions with a DAG of prerequisites; requires graph-aware worker",{"nodes":{"type":"array","items":{"type":"object","properties":{"name":S,"workspace":S,"prompt":S,"depends_on":{"type":"array","items":S},"depends_on_jobs":{"type":"array","items":S},"priority":{"type":"integer"}},"required":["name","workspace","prompt"],"additionalProperties":False}},"idempotency_key":S,"adapter":S},("nodes","idempotency_key"),False),
@@ -539,7 +543,7 @@ def dispatch(q,legacy,r):
             if set(t["name"] for t in res["result"]["tools"]) & set(t["name"] for t in TOOLS): raise ValueError("Tool name collision")
             res["result"]["tools"]+=TOOLS
         return res
-    handlers={"agent_info":q.info,"agent_submit":q.submit,"agent_submit_graph":q.submit_graph,"agent_graph_status":q.graph_status,"agent_status":q.status,"agent_result":lambda job_id:q.status(job_id,True),"agent_list_jobs":q.list,"agent_cancel_queued":q.cancel,
+    handlers={"agent_info":q.info,"agent_scheduler_snapshot":q.scheduler_snapshot,"agent_submit":q.submit,"agent_submit_graph":q.submit_graph,"agent_graph_status":q.graph_status,"agent_status":q.status,"agent_result":lambda job_id:q.status(job_id,True),"agent_list_jobs":q.list,"agent_cancel_queued":q.cancel,
               "research_grants":lambda:research_policy.grants(q.c),
               "research_read":lambda workspace,path:research_policy.read(q.c,workspace,path),
               "research_write":lambda workspace,path,content,expected_sha256:research_policy.write(q.c,workspace,path,content,expected_sha256),
