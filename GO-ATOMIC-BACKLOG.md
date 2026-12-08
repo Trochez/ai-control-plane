@@ -8,19 +8,21 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | ISO-03 | ISO-02 | Qualify available isolation backend and scoped network | Real positive/negative fixture, fail closed if unavailable | PENDING |
 | ISO-04 | ISO-03 | Transactional isolated job admission | Same workspace concurrent only for qualified profiles | PENDING |
 | ISO-05 | ISO-04 | Explicit result staging/conflict detection | No implicit merge; stale inputs rejected | PENDING |
-| REC-01 | — | Identify recovery contract and immutable evidence | Exact job/session/input/checkpoint identity, no replay unknown | PENDING |
-| REC-02 | REC-01 | Verify artifact hash and containment | Tampering/links/wrong path denied | PENDING |
-| REC-03 | REC-02 | Transactional recovery eligibility | Duplicate and crash tests; bounded attempts | PENDING |
-| REC-04 | REC-03 | Real checkpoint resume fixture | No duplicate side effects, unsafe jobs remain blocked | PENDING |
-| WD-01 | — | Bounded repeat-tool diagnostic | Distinct successes, repeated errors, repeated successes, bounded state | IN_PROGRESS |
-| WD-02 | WD-01 | Persist diagnostic without declaring progress | No false reset; no forced kill on repeat evidence alone | PENDING |
-| WD-03 | WD-02 | Surface diagnostic in monitor/API | State and age; old schema compatible | PENDING |
+| REC-01 | — | Identify recovery contract and immutable evidence | Exact job/session/input/checkpoint identity, no replay unknown | CANDIDATE: immutable identity and external digest contract, Windows/WSL tests PASS |
+| REC-02 | REC-01 | Verify artifact hash and containment | Tampering/links/wrong path denied | CANDIDATE: real bounded artifact verification, native Windows handle and POSIX identity checks PASS |
+| REC-03 | REC-02 | Transactional recovery eligibility | Duplicate and crash tests; bounded attempts | PARTIAL: fixture-only transactional seal/claim, epoch fencing and retry bounds PASS; MCP admission integration pending |
+| REC-04 | REC-03 | Real checkpoint resume fixture | No duplicate side effects, unsafe jobs remain blocked | PARTIAL: real crash/restart fixture, 7 unique receipts PASS Win/WSL; actual CLI recovery not qualified |
+| REC-05 | REC-01,REC-02,REC-03/04 fixture qualification | Integrate constrained workload with durable owner/controller | Persist launch/exit evidence and atomic resume; no arbitrary CLI replay | PENDING |
+| REC-06 | REC-05 | Real MCP admission and recovery qualification | Crash/restart test, preserved IDs, no duplicate receipts or uncertain side effects | PENDING |
+| WD-01 | — | Bounded repeat-tool diagnostic | Distinct successes, repeated errors, repeated successes, bounded state | DONE: bounded diagnostic tests PASS; v246 deployed |
+| WD-02 | WD-01 | Persist diagnostic without declaring progress | No false reset; no forced kill on repeat evidence alone | DONE: schema6 deployed; persistence tests PASS; no reset/kill |
+| WD-03 | WD-02 | Surface diagnostic in monitor/API | State and age; old schema compatible | PARTIAL: monitor deployed; snapshot test PASS; remote proxy refresh qualification pending |
 | QUO-01 | — | Operator-declared provider/model group policy | Unknown group explicit; strict parse | PENDING |
 | QUO-02 | QUO-01 | Atomic group reservations | Competing adapters share budget, no oversubscription | PENDING |
 | QUO-03 | — | Per-device GPU metrics and affinity | Unknown device denied, no vendor mandatory | PENDING |
 | QUO-04 | QUO-02,QUO-03 | Real provider/GPU qualification | Actual device limits; no guessed remote quota | PENDING |
-| ETA-01 | — | Chronological held-out ETA scoring | No future leakage; coverage/MAE/sample counts | PENDING |
-| ETA-02 | ETA-01 | Read-only historical calibration report | Actual historical groups, insufficient samples marked | PENDING |
+| ETA-01 | — | Chronological held-out ETA scoring | No future leakage; coverage/MAE/sample counts | DONE: chronological scoring tests PASS; deployed |
+| ETA-02 | ETA-01 | Read-only historical calibration report | Actual historical groups, insufficient samples marked | DONE: actual read-only report, 10 measured jobs, 0 scoreable forecasts; no precision claim |
 | ETA-03 | ETA-02 | Integrate calibrated confidence | Refuse unsupported precision, distinguish empirical range | PENDING |
 | ETA-04 | ETA-03 | Queue/dependency ETA under measured contention | Compare forecasts with outcomes | PENDING |
 | REUSE-01 | REC-02,ISO-05 | Explicit reusable output identity | Immutable input/output and authorized scope | PENDING |
@@ -39,3 +41,12 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | QA-01 | feature gates | Windows/Linux regression and CI | Exact SHA and pass/fail/skip | PENDING |
 | QA-02 | QA-01,BOOT-02,ROL-02 | End-to-end maintenance acceptance | Fresh proxy, native adapters, queue integrity | PENDING |
 | REL-01 | QA-02,DOC-01 | Stable release | All gates proved; no premature stable tag | PENDING |
+
+## V246 evidence
+Code commit 54ef1b010d2cad60b841df1d21f3575a64b195f5 pushed to draft PR5. Windows 115/115, final focused 18/18 after extra snapshot assertion. Actual calibration 10 successful measured jobs, 0 eligible forecasts with enough past cohort history. No live schema/config/worker changes. Remaining tasks must follow dependencies; do not repeat qualified tests unless regression requires.
+
+## V246_DEPLOY_PASS_20261208_1658
+2.4.6-rc1 native worker deployment PASS, old PID10520 -> 25344 elevated, adaptive max null, Forge preferred. Exact candidate 54ef1b010d2cad60b841df1d21f3575a64b195f5 CI runs 48170271890/48170257370 both SUCCESS. Backup adaptive-v246-diagnostics-backup-20261208-165813-af561c31. Fresh local MCP discovery 49 PASS; root Monitor-ACP-Adaptive.py updated and real --once PASS. No active/queued jobs at cutover; no work interrupted. Current connected proxy 2.4.5-rc1, worker 2.4.6-rc1. Do not redeploy V246; preserve active projects and tunnel. WD-01/02/03 deployed with candidate tests, remote diagnostics qualification still pending proxy refresh. ETA-01/02 deployed read-only scoring; sample insufficient, ETA-03/04 remain pending. Continue remaining atomic tasks in isolated worktree; next REC-01 recovery contract, no blind postlaunch replay. No reboot required for use. GO integral still pending.
+
+## REC-01..04 qualification
+Windows 133/133, WSL targeted 18/18, real crash/restart PASS. See cli-autonomy/RECOVERY-QUALIFICATION.md. No live deployment; fixed profile only. Next atomic REC-05 (controller-owned constrained workload integration), REC-06 (real admission/recovery qualification); keep REC-03/04 partial until integration passes.
