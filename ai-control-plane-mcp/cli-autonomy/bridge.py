@@ -4,9 +4,10 @@ from pathlib import Path
 import research_policy
 import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources, adaptive_dag, adaptive_safety, adaptive_lifecycle
 import threading, shutil
+import adapter_preference, adaptive_cancel
 import inactivity_watchdog as watchdog
 
-VERSION = "2.4.2-rc1"
+VERSION = "2.4.3-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -41,6 +42,7 @@ def load(path):
         if any(x==p or p in x.parents for x in (config,source,state)) or state in p.parents: raise ValueError("Policy, code and state must be outside workspaces")
         if any(q!=name and (p==r or p in r.parents or r in p.parents) for q,r in roots.items()): raise ValueError("Overlapping workspaces")
     if c["default_adapter"] not in c["adapters"]: raise ValueError("Unknown default adapter")
+    if c.get("preferred_adapter") is not None and c["preferred_adapter"] not in c["adapters"]: raise ValueError("Unknown preferred adapter")
     for name,a in c["adapters"].items():
         if a["session_mode"] not in ("assigned","jsonl","none"): raise ValueError("Invalid session mode")
         if a.get("result_format") not in (None,"forge-json") or (a.get("result_format")=="forge-json" and a["session_mode"]!="assigned"): raise ValueError("Invalid result format")
@@ -58,6 +60,7 @@ def load(path):
     return c
 
 class Queue:
+    version=VERSION
     def __init__(self,c):
         self.c=c; self.path=Path(c["state_dir"])/"jobs-v2.sqlite3"
         with self.db() as db: db.executescript(SCHEMA)
@@ -96,6 +99,7 @@ class Queue:
         if not self.available(name): raise ValueError("Adapter unavailable or not registered")
         with self.db(True) as d:
             if d.execute("SELECT count(*) FROM jobs WHERE status IN ('QUEUED','RUNNING')").fetchone()[0]: raise ValueError("Drain queued and running jobs before selecting CLI")
+            if adapter_preference.preferred(self,d):d.execute("INSERT OR REPLACE INTO meta VALUES('preferred_adapter',?)",(name,))
             self.change(d,name,"local selection")
         return self.info()
     def launch_fallback(self,j,excluded):
@@ -114,12 +118,14 @@ class Queue:
             if self.active(d)==old: self.change(d,new,"pre-launch failure; no process started",j["id"])
             else: d.execute("INSERT INTO adapter_events(ts,old,new,reason,job) VALUES(?,?,?,?,?)",(time.time(),old,new,"pre-launch fallback",j["id"]))
             return dict(j,adapter=new)
-    def future_fallback(self,j):
+    def future_fallback(self,j,error=None):
         with self.db(True) as d:
             old=j["adapter"]
+            pref=adapter_preference.preferred(self,d)
+            if pref and not adapter_preference.provider_failure(error):return
             if self.active(d)==old:
                 new=self.alternative(old)
-                if new: self.change(d,new,"failed turn; future jobs only, no replay",j["id"])
+                if new and (not pref or adapter_preference.healthy_for_admission(self,d,new)): self.change(d,new,"failed turn; future jobs only, no replay",j["id"])
     def submit(self,workspace,prompt,idempotency_key,session_id=None,adapter=None):
         if workspace not in self.c["workspaces"]: raise ValueError("Workspace not authorized")
         if not isinstance(prompt,str) or not 1<=len(prompt)<=7000 or "\x00" in prompt or prompt.startswith("-"): raise ValueError("Invalid prompt")
@@ -137,9 +143,19 @@ class Queue:
             if old["digest"] not in (digest,legacy): raise ValueError("Idempotency conflict")
             return self.public(old)
         active=self.active(d)
-        if requested and requested!=active: raise ValueError("CLI not selected locally")
-        if session_id and (not session or session["adapter"]!=active): raise ValueError("Session belongs to another CLI; select it locally or start a new session")
-        adapter=active
+        pref=adapter_preference.preferred(self,d)
+        if pref:
+            if session_id:
+                if not session or (requested and requested!=session["adapter"]):raise ValueError("Session adapter mismatch")
+                adapter=session["adapter"]
+            else:
+                adapter=adapter_preference.choose(self,d,requested)
+                if not adapter:raise ValueError("No available CLI")
+                if not requested:self.change(d,adapter,"preferred routing for new session")
+        else:
+            if requested and requested!=active: raise ValueError("CLI not selected locally")
+            if session_id and (not session or session["adapter"]!=active): raise ValueError("Session belongs to another CLI; select it locally or start a new session")
+            adapter=active
         if not session_id and not self.available(adapter):
             new=self.alternative(adapter)
             if not new: raise ValueError("No available CLI")
@@ -181,6 +197,8 @@ class Queue:
             if wd: result["watchdog"]=dict(wd)
             life=adaptive_lifecycle.details(d,job_id)
             if life:result["lifecycle"]=life
+            stopped=adaptive_cancel.details(d,job_id)
+            if stopped:result["stop_request"]=stopped
             return result
     def list(self,limit=20):
         if type(limit) is not int or not 1<=limit<=100: raise ValueError("Invalid limit")
@@ -195,6 +213,7 @@ class Queue:
             blocked=[r[0] for r in d.execute("SELECT DISTINCT workspace FROM jobs WHERE status IN ('INTERRUPTED','TIMED_OUT') AND id NOT IN (SELECT job FROM recovery)")]
             age=time.time()-float(h[0]) if h else None
             active=self.active(d)
+            preferred=adapter_preference.preferred(self,d)
             identity=d.execute("SELECT value FROM meta WHERE key='worker_identity'").fetchone()
             worker_identity=adaptive_lifecycle.worker_identity(json.loads(identity[0])) if identity else None
             telemetry=d.execute("SELECT value FROM meta WHERE key='adaptive_runtime'").fetchone()
@@ -202,7 +221,7 @@ class Queue:
             running=d.execute("SELECT count(*) FROM jobs WHERE status='RUNNING'").fetchone()[0]
             pending=d.execute("SELECT count(*) FROM jobs WHERE status='QUEUED'").fetchone()[0]
             events=[dict(r) for r in d.execute("SELECT ts,old,new,reason,job FROM adapter_events ORDER BY id DESC LIMIT 10")]
-        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":active,"configured_default":self.c["default_adapter"],"available_adapters":[n for n in self.c["adapters"] if self.available(n)],"adapter_events":events,"fallback_policy":"pre-launch retry; after launch future jobs only","worker_alive":age is not None and 0<=age<15 and (worker_identity is None or worker_identity["verified"]),"worker_identity":worker_identity,"blocked_workspaces":blocked,"workers":runtime.get("target",self.policy.workers) if self.policy.is_adaptive() else self.policy.workers,"scheduler_mode":self.policy.mode,"max_workers":self.policy.maximum if self.policy.is_adaptive() else self.policy.workers,"scheduler_runtime":runtime,"running":running,"pending":pending,"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
+        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":active,"configured_default":self.c["default_adapter"],"preferred_adapter":preferred or self.c["default_adapter"],"available_adapters":[n for n in self.c["adapters"] if self.available(n)],"adapter_events":events,"fallback_policy":"pre-launch retry; after launch future jobs only","worker_alive":age is not None and 0<=age<15 and (worker_identity is None or worker_identity["verified"]),"worker_identity":worker_identity,"blocked_workspaces":blocked,"workers":runtime.get("target",self.policy.workers) if self.policy.is_adaptive() else self.policy.workers,"scheduler_mode":self.policy.mode,"max_workers":self.policy.maximum if self.policy.is_adaptive() else self.policy.workers,"scheduler_runtime":runtime,"running":running,"pending":pending,"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
     def heartbeat(self):
         with self.db(True) as d:
             stamp=str(time.time())
@@ -280,6 +299,8 @@ class Queue:
             self.policy_error=type(e).__name__
     def adaptive_tick(self):
         self.refresh_policy()
+        if not self.policy_error:
+            with self.db(True) as d:adapter_preference.reconcile_idle(self,d)
         if not self.policy.is_adaptive(): return
         with self.db(True) as d:
             running=d.execute("SELECT count(*) FROM jobs WHERE status='RUNNING'").fetchone()[0]
@@ -289,6 +310,15 @@ class Queue:
             elif not pending:
                 self.admission.scale_target=self.admission.scale.update(running,0,0)
                 self.record_adaptive(d,running,pending,0,self.admission.scale_target,"idle_no_demand" if not running else "draining")
+    def request_stop(self,job_id,workspace,reason):
+        return adaptive_cancel.request(self,job_id,workspace,scrub(reason))
+    def stop_if_requested(self,j,p,born):
+        with self.db() as d:reason=adaptive_cancel.pending(d,j["id"])
+        if reason is None:return False
+        try:state,result=adaptive_cancel.stop_owned(p,born)
+        except Exception as e:state,result="UNCERTAIN","Stop verification failed: "+type(e).__name__
+        with self.db(True) as d:adaptive_cancel.outcome(d,j["id"],state,result)
+        return state!="RACED"
     def mark_launching(self,j):
         with self.db(True) as d:adaptive_lifecycle.launching(d,j["id"])
     def mark_launched(self,j,pid,born):
@@ -306,6 +336,7 @@ class Queue:
             cur=d.execute("UPDATE jobs SET status=?,finished=?,code=?,answer=?,error=? WHERE id=? AND status='RUNNING'",(status,time.time(),code,scrub(answer)[-16000:],scrub(error)[-16000:],j["id"]))
             if cur.rowcount!=1:return
             adaptive_lifecycle.terminal(d,j["id"],status)
+            if adaptive_cancel.pending(d,j["id"]) is not None:adaptive_cancel.outcome(d,j["id"],"RACED","Job finished before stop was applied")
             if status=="SUCCEEDED" and native_id: d.execute("UPDATE sessions SET native_id=? WHERE id=?",(native_id,j["session"]))
             if status in ("SUCCEEDED","FAILED","CANCELLED"): adaptive_schema.release_reservation(d,j["id"])
             if self.policy.is_adaptive(): adaptive_safety.outcome(d,j["adapter"],j["id"],status,error)
@@ -377,8 +408,10 @@ def run_job(q,j):
             started=time.time()
             born=adaptive_lifecycle.birth(p.pid);q.mark_launched(j,p.pid,born)
             evidence=watchdog.ForgeEvidence(c["workspaces"][j["workspace"]],j.get("native_id") or j["session"]) if stream else None
-            code,timed_out=watchdog.wait(p,c["timeout_seconds"],evidence,Path(temp)/"stdout",lambda status,progress,steps,idle:q.watchdog_report(j,p.pid,started,status,progress,steps,idle,born,evidence.records if evidence else ()))
-            if timed_out:
+            code,timed_out=watchdog.wait(p,c["timeout_seconds"],evidence,Path(temp)/"stdout",lambda status,progress,steps,idle:q.watchdog_report(j,p.pid,started,status,progress,steps,idle,born,evidence.records if evidence else ()),stop=lambda:q.stop_if_requested(j,p,born))
+            if timed_out=="STOP_REQUESTED":
+                state="INTERRUPTED";error="Operator requested stop; inspect possible effects and detached descendants before retry"
+            elif timed_out:
                 state="TIMED_OUT"; error="Inactivity threshold exceeded; process tree quiescence confirmed"
                 if os.name=="nt":
                     subprocess.run([str(Path(os.environ["SystemRoot"])/"System32"/"taskkill.exe"),"/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15,check=False)
@@ -387,22 +420,23 @@ def run_job(q,j):
                     os.killpg(p.pid,signal.SIGKILL)
                 if p.poll() is None: p.kill()
                 code=p.wait(timeout=15)
-            if state!="TIMED_OUT" and code==0:
+            if state not in ("TIMED_OUT","INTERRUPTED") and code==0:
                 if a.get("result_format")=="forge-json": native,answer=(parse_forge_stream if stream else parse_forge)(out,j.get("native_id") or j["session"])
                 elif a["session_mode"]=="jsonl": native,answer=parse_jsonl(out,j.get("native_id"))
                 else:
                     answer=tail(out)
                     if a["session_mode"]=="assigned": native=j.get("native_id") or j["session"]
                 state="SUCCEEDED"
-            elif state!="TIMED_OUT": answer="Forge stream failed; see exit code and redacted stderr" if stream else tail(out)
+            elif state not in ("TIMED_OUT","INTERRUPTED"): answer="Forge stream failed; see exit code and redacted stderr" if stream else tail(out)
         except Exception as e:
             error=type(e).__name__+": "+str(e)
             if p is not None and p.poll() is None:
                 state="INTERRUPTED"
                 try: p.kill(); p.wait(timeout=10)
                 except Exception: pass
-        if state!="SUCCEEDED": q.future_fallback(j)
-        q.finish(j,state,code,answer,tail(err)+"\n"+error,native)
+        failure=tail(err)+"\n"+error
+        if state not in ("SUCCEEDED","INTERRUPTED"): q.future_fallback(j,failure)
+        q.finish(j,state,code,answer,failure,native)
 
 @contextlib.contextmanager
 def lock(path):
@@ -527,9 +561,12 @@ def serve(c):
             if res is not None: print(js(res),flush=True)
     finally: legacy.close()
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--config",required=True); p.add_argument("mode",choices=["serve","worker","once","doctor","ack-recovery","grant-research","revoke-research","select-cli"]); p.add_argument("--adapter"); p.add_argument("--workspace"); p.add_argument("--operations",nargs="+"); p.add_argument("--hours",type=int,default=24); a=p.parse_args(); c=load(a.config)
+    p=argparse.ArgumentParser(); p.add_argument("--config",required=True); p.add_argument("mode",choices=["serve","worker","once","doctor","ack-recovery","grant-research","revoke-research","select-cli","request-stop"]); p.add_argument("--adapter"); p.add_argument("--workspace"); p.add_argument("--job-id"); p.add_argument("--reason"); p.add_argument("--operations",nargs="+"); p.add_argument("--hours",type=int,default=24); a=p.parse_args(); c=load(a.config)
     if a.mode=="serve": serve(c)
     elif a.mode=="doctor": print(js(Queue(c).info()))
+    elif a.mode=="request-stop":
+        if not a.job_id or not a.workspace or not a.reason:raise ValueError("Exact job ID, workspace and reason required")
+        print(js(Queue(c).request_stop(a.job_id,a.workspace,a.reason)))
     elif a.mode=="select-cli":
         if not sys.stdin.isatty() or not a.adapter: raise PermissionError("Local interactive terminal and --adapter required")
         print(js(Queue(c).select(a.adapter)))

@@ -135,7 +135,7 @@ class Inactivity:
         if self.quiet_since is None:self.quiet_since=now
         return "TIMED_OUT" if now-self.quiet_since>=self.quiet_required else "CONFIRMING_QUIET"
 
-def wait(p,seconds,evidence,path,report,interval=POLL):
+def wait(p,seconds,evidence,path,report,interval=POLL,stop=None):
     clock=Inactivity(seconds)
     probe=ProcessProbe(p.pid)
     progress_at=None
@@ -144,6 +144,9 @@ def wait(p,seconds,evidence,path,report,interval=POLL):
         if evidence and evidence.consume(path):
             clock.progress();progress_at=time.time()
         code=p.poll()
+        if code is None and stop is not None and stop():
+            report("STOP_REQUESTED",progress_at,evidence.count if evidence else 0,clock.clock()-clock.last)
+            return p.poll(),"STOP_REQUESTED"
         state="EXITED" if code is not None else clock.decide(probe.sample() if clock.clock()-clock.last>=seconds else None)
         if evidence and evidence.backlog and state=="TIMED_OUT":state="DEFERRED_ACTIVE_OR_UNKNOWN";clock.quiet_since=None
         now=time.time()
