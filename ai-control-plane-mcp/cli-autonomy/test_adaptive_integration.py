@@ -82,5 +82,5 @@ class AdaptiveIntegration(unittest.TestCase):
     def test_legacy_migration_idempotent(self):
         q,jobs=self.queue(1);q2=bridge.Queue(self.c)
         self.assertEqual(q2.status(jobs[0]["id"])["status"],"QUEUED")
-        with q2.db() as d:self.assertEqual(adaptive_schema.get_schema_version(d),6)
+        with q2.db() as d:self.assertEqual(adaptive_schema.get_schema_version(d),7)
 if __name__=="__main__":unittest.main()
