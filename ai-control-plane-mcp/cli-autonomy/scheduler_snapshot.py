@@ -39,6 +39,7 @@ def snapshot(q,workspace=None):
             row["reported_units"]={k:v for k,v in u.items() if k!="samples"} if u else None
             row["remaining_seconds"]={"central":eta[0],"low":eta[1],"high":eta[2],"samples":eta[3],"basis":"workload_reported_units" if reported else j["eta_basis"],"confidence":"low_uncalibrated"} if eta else None
             row["stop_request"]=j["stop"] or None
+            row["watchdog_diagnostic"]=j["diagnostic"] or None
             if j["status"]=="RUNNING":
                 p=monitor.sample(j)
                 row["process"]={"pid":p["pid"],"born":p["born"],"identity_strict":p["strict"],"status":p["root_status"],"children":len(p["members"])-1,"rss_bytes":p["rss"],"connections":p["net"]} if p else None

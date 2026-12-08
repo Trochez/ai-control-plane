@@ -12,9 +12,13 @@ class Snapshot(unittest.TestCase):
             k=q.submit("a","fixture2","snap-fixture-002")
             g=q.submit_graph([{"name":"x","workspace":"b","prompt":"x","depends_on_jobs":[j["id"]]}],"snap-graph-001")
             q.claim(durable=True)
+            import inactivity_watchdog as wd
+            with q.db(True) as d:wd.persist(d,j["id"],{"kind":"REPEATED_TOOL_FAILURE","count":4,"signature":"a"*64,"observed":1.0})
             before=q.list();s=q.scheduler_snapshot()
             self.assertEqual(s["running"],1);self.assertEqual(s["pending"],2)
             rows={x["id"]:x for x in s["jobs"]}
+            self.assertEqual(rows[j["id"]]["watchdog_diagnostic"]["count"],4)
+            self.assertEqual(q.status(j["id"])["watchdog_diagnostic"]["kind"],"REPEATED_TOOL_FAILURE")
             self.assertIn("workspace_busy",rows[k["id"]]["queue_reasons"])
             self.assertIn("dependencies_not_succeeded",rows[g["nodes"][0]["job_id"]]["queue_reasons"])
             self.assertEqual(q.list(),before);self.assertEqual(len(q.scheduler_snapshot("b")["jobs"]),1)

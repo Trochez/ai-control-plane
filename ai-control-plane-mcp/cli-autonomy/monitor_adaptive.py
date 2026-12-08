@@ -151,6 +151,8 @@ def snapshot(path,now,tracked=(),job_id=None,workspace=None,graph_id=None):
                 j["evidence"]=[dict(r) for r in d.execute("SELECT step,observed,kind,artifact_hash FROM acp_job_checkpoints WHERE job_id=? ORDER BY step DESC LIMIT 3",(j["id"],))]
             j["units"]={}
             if "acp_unit_progress" in tab:j["units"]=rowdict(d.execute("SELECT completed,total,unit,phase,advanced,updated,samples FROM acp_unit_progress WHERE job_id=?",(j["id"],)).fetchone())
+            j["diagnostic"]={}
+            if "acp_watchdog_diagnostic" in tab:j["diagnostic"]=rowdict(d.execute("SELECT kind,count,observed FROM acp_watchdog_diagnostic WHERE job_id=?",(j["id"],)).fetchone())
             j["stop"]={}
             if "acp_stop_requests" in tab:j["stop"]=rowdict(d.execute("SELECT state,requested FROM acp_stop_requests WHERE job_id=?",(j["id"],)).fetchone())
             j["backoff"]={}
@@ -264,6 +266,8 @@ def render(s,c,now,previous,details=False,job_id=None):
             if not alive:label="SUPERVISOR NO VERIFICADO"
             if j["stop"].get("state")=="REQUESTED":label="CANCELACION SOLICITADA"
             a.append(f"  Estado operativo: {label} | Watchdog: {safe(j.get('watchdog') or 'N/D')}")
+            if j["diagnostic"]:
+                diag=j["diagnostic"];a.append(f"  Alerta no concluyente: {safe(diag['kind'])} x{diag['count']} | hace {elapsed(now-diag['observed'])}; no implica bloqueo")
             a.append(f"  Evidencias: {j['checkpoints']} | Eventos CLI: {j['steps'] if j.get('steps') is not None else 'N/D'} | Delta: {'+'+str(delta) if delta is not None else 'N/D'} | Ultimo: {elapsed(now-last) if last else 'N/D'}")
             a.append(f"  Inactividad registrada: {elapsed(idle) if j.get('idle_seconds') is not None else 'N/D'} / {elapsed(timeout)} {bar(idle,timeout)} | muestra {elapsed(wd_age)} {'vigente' if fresh else 'no vigente'}")
             u=j["units"]

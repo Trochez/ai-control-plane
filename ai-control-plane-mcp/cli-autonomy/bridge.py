@@ -7,7 +7,7 @@ import threading, shutil
 import adapter_preference, adaptive_cancel, acp_unit_progress
 import inactivity_watchdog as watchdog
 
-VERSION = "2.4.5-rc1"
+VERSION = "2.4.6-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -195,6 +195,8 @@ class Queue:
             result=self.public(r,output)
             wd=d.execute("SELECT pid,started,last_progress,steps,idle_seconds,state,observed FROM job_watchdog WHERE job=?",(job_id,)).fetchone()
             if wd: result["watchdog"]=dict(wd)
+            diagnostic=watchdog.diagnostic(d,job_id)
+            if diagnostic:result["watchdog_diagnostic"]=diagnostic
             life=adaptive_lifecycle.details(d,job_id)
             if life:result["lifecycle"]=life
             stopped=adaptive_cancel.details(d,job_id)
@@ -328,12 +330,13 @@ class Queue:
         with self.db(True) as d:adaptive_lifecycle.launching(d,j["id"])
     def mark_launched(self,j,pid,born):
         with self.db(True) as d:adaptive_lifecycle.launched(d,j["id"],pid,born)
-    def watchdog_report(self,j,pid,started,state,last_progress,steps,idle,born=None,records=()):
+    def watchdog_report(self,j,pid,started,state,last_progress,steps,idle,born=None,records=(),diagnostic=None):
         try:
             metrics=adaptive_lifecycle.proc_metrics(pid,born)
             with self.db(True) as d:
                 d.execute("INSERT OR REPLACE INTO job_watchdog VALUES(?,?,?,?,?,?,?,?)",(j["id"],pid,started,last_progress,steps,idle,state,time.time()))
                 adaptive_lifecycle.report(d,j["id"],metrics,steps,records)
+                watchdog.persist(d,j["id"],diagnostic)
         except sqlite3.Error as e:
             print("Watchdog telemetry write unavailable: "+type(e).__name__,file=sys.stderr,flush=True)
     def finish(self,j,status,code,answer,error,native_id=None):
@@ -416,7 +419,7 @@ def run_job(q,j):
             started=time.time()
             born=adaptive_lifecycle.birth(p.pid);q.mark_launched(j,p.pid,born)
             evidence=watchdog.ForgeEvidence(c["workspaces"][j["workspace"]],j.get("native_id") or j["session"]) if stream else None
-            code,timed_out=watchdog.wait(p,c["timeout_seconds"],evidence,Path(temp)/"stdout",lambda status,progress,steps,idle:q.watchdog_report(j,p.pid,started,status,progress,steps,idle,born,evidence.records if evidence else ()),stop=lambda:q.stop_if_requested(j,p,born),tick=lambda:progress_observer.tick(q,j))
+            code,timed_out=watchdog.wait(p,c["timeout_seconds"],evidence,Path(temp)/"stdout",lambda status,progress,steps,idle:q.watchdog_report(j,p.pid,started,status,progress,steps,idle,born,evidence.records if evidence else (),evidence.repeats.details() if evidence else None),stop=lambda:q.stop_if_requested(j,p,born),tick=lambda:progress_observer.tick(q,j))
             if timed_out=="STOP_REQUESTED":
                 state="INTERRUPTED";error="Operator requested stop; inspect possible effects and detached descendants before retry"
             elif timed_out:

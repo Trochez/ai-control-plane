@@ -40,6 +40,39 @@ class TestInactivity(unittest.TestCase):
         self.assertTrue(self.call("4","read_file",{"path":"b"}))
         self.assertFalse(self.call("5","bash",{"command":"echo hello"}))
         self.assertEqual(self.e.count,2)
+    def test_repeat_diagnostic_failure_and_clear(self):
+        for i in range(4):
+            self.assertFalse(self.call("failed"+str(i),"read_file",{"path":"a"},True))
+        self.assertEqual(self.e.count,0)
+        self.assertEqual(self.e.repeats.details()["kind"],"REPEATED_TOOL_FAILURE")
+        self.assertEqual(self.e.repeats.details()["count"],4)
+        self.assertTrue(self.call("next","read_file",{"path":"b"}))
+        self.assertIsNone(self.e.repeats.details())
+    def test_repeat_success_not_progress(self):
+        self.assertTrue(self.call("first","read_file",{"path":"a"}))
+        for i in range(4):
+            self.assertFalse(self.call("repeat"+str(i),"read_file",{"path":"a"}))
+        self.assertEqual(self.e.count,1)
+        self.assertEqual(self.e.repeats.details()["kind"],"REPEATED_TOOL_COMPLETION")
+    def test_repeat_bounded_and_windowed(self):
+        t=[0];r=w.RepeatDiagnostic(capacity=2,threshold=2,window=10,clock=lambda:t[0])
+        r.observe("a",True);t[0]=20;r.observe("a",True)
+        self.assertIsNone(r.details())
+        r.observe("a",True);self.assertEqual(r.details()["count"],2)
+        r.observe("b",True);r.observe("c",True)
+        self.assertLessEqual(len(r.calls),2)
+        r.progress();self.assertIsNone(r.details())
+    def test_persist_advisory_and_clear(self):
+        import sqlite3
+        with sqlite3.connect(":memory:") as d:
+            self.assertIsNone(w.diagnostic(d,"j"))
+            w.migrate(d)
+            for i in range(4):
+                self.call(str(i),"read_file",{"path":"a"},True)
+            w.persist(d,"j",self.e.repeats.details())
+            self.assertEqual(w.diagnostic(d,"j")["count"],4)
+            self.assertIsNone(w.diagnostic(d,"other"))
+            w.persist(d,"j",None);self.assertIsNone(w.diagnostic(d,"j"))
     def test_mutation_requires_artifact(self):
         self.assertFalse(self.call("1","write_file",{"path":"missing","content":"a"}))
         (self.root/"x").write_text("a")
