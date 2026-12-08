@@ -4,10 +4,10 @@ from pathlib import Path
 import research_policy
 import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources, adaptive_dag, adaptive_safety, adaptive_lifecycle
 import threading, shutil
-import adapter_preference, adaptive_cancel
+import adapter_preference, adaptive_cancel, acp_unit_progress
 import inactivity_watchdog as watchdog
 
-VERSION = "2.4.3-rc1"
+VERSION = "2.4.4-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -199,6 +199,8 @@ class Queue:
             if life:result["lifecycle"]=life
             stopped=adaptive_cancel.details(d,job_id)
             if stopped:result["stop_request"]=stopped
+            units=acp_unit_progress.details(d,job_id)
+            if units:result["reported_units"]=units
             return result
     def list(self,limit=20):
         if type(limit) is not int or not 1<=limit<=100: raise ValueError("Invalid limit")
@@ -391,6 +393,9 @@ def run_job(q,j):
     env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
     env.update(PYTHONUTF8="1",PYTHONIOENCODING="utf-8")
     with tempfile.TemporaryDirectory(prefix="acp-job-",ignore_cleanup_errors=True) as temp, open(Path(temp)/"stdout","w+b") as out,tempfile.TemporaryFile() as err:
+        progress_path=Path(temp)/"progress.json"
+        env.update(ACP_PROGRESS_FILE=str(progress_path),ACP_JOB_ID=j["id"],ACP_PROGRESS_REPORTER=str(Path(acp_unit_progress.__file__).resolve()))
+        progress_observer=acp_unit_progress.Observer(progress_path)
         try:
             attempted=set()
             while True:
@@ -408,7 +413,7 @@ def run_job(q,j):
             started=time.time()
             born=adaptive_lifecycle.birth(p.pid);q.mark_launched(j,p.pid,born)
             evidence=watchdog.ForgeEvidence(c["workspaces"][j["workspace"]],j.get("native_id") or j["session"]) if stream else None
-            code,timed_out=watchdog.wait(p,c["timeout_seconds"],evidence,Path(temp)/"stdout",lambda status,progress,steps,idle:q.watchdog_report(j,p.pid,started,status,progress,steps,idle,born,evidence.records if evidence else ()),stop=lambda:q.stop_if_requested(j,p,born))
+            code,timed_out=watchdog.wait(p,c["timeout_seconds"],evidence,Path(temp)/"stdout",lambda status,progress,steps,idle:q.watchdog_report(j,p.pid,started,status,progress,steps,idle,born,evidence.records if evidence else ()),stop=lambda:q.stop_if_requested(j,p,born),tick=lambda:progress_observer.tick(q,j))
             if timed_out=="STOP_REQUESTED":
                 state="INTERRUPTED";error="Operator requested stop; inspect possible effects and detached descendants before retry"
             elif timed_out:

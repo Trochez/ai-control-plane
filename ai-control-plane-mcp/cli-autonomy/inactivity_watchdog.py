@@ -4,7 +4,7 @@ Opaque output is not progress. Unknown or active process state defers terminatio
 import hashlib,json,os,time,subprocess
 from pathlib import Path
 
-POLL=5.0
+POLL=1.0
 MAX_LINE=2*1024*1024
 MAX_EVENTS=2048
 MUTATIONS={"write_file","edit_file","replace_file","apply_patch","str_replace_editor"}
@@ -135,14 +135,16 @@ class Inactivity:
         if self.quiet_since is None:self.quiet_since=now
         return "TIMED_OUT" if now-self.quiet_since>=self.quiet_required else "CONFIRMING_QUIET"
 
-def wait(p,seconds,evidence,path,report,interval=POLL,stop=None):
+def wait(p,seconds,evidence,path,report,interval=POLL,stop=None,tick=None):
     clock=Inactivity(seconds)
     probe=ProcessProbe(p.pid)
     progress_at=None
     last_report=0;last_state=None
     while True:
-        if evidence and evidence.consume(path):
+        advanced=bool(evidence and evidence.consume(path))
+        if advanced:
             clock.progress();progress_at=time.time()
+        if tick:tick()
         code=p.poll()
         if code is None and stop is not None and stop():
             report("STOP_REQUESTED",progress_at,evidence.count if evidence else 0,clock.clock()-clock.last)
@@ -150,7 +152,7 @@ def wait(p,seconds,evidence,path,report,interval=POLL,stop=None):
         state="EXITED" if code is not None else clock.decide(probe.sample() if clock.clock()-clock.last>=seconds else None)
         if evidence and evidence.backlog and state=="TIMED_OUT":state="DEFERRED_ACTIVE_OR_UNKNOWN";clock.quiet_since=None
         now=time.time()
-        if state!=last_state or now-last_report>=30:
+        if advanced or state!=last_state or now-last_report>=30:
             report(state,progress_at,evidence.count if evidence else 0,clock.clock()-clock.last)
             last_report=now;last_state=state
         if code is not None:return code,False
