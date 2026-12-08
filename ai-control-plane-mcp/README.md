@@ -285,3 +285,8 @@ Se ha corregido `write_file` al crear archivos nuevos en `/mnt/d`: no repite `ch
 ## Adaptive scheduler 2.4.1-rc1
 
 [Installation, graph API, resource policy and qualification](cli-autonomy/ADAPTIVE-V241.md). Release candidate; never downgrade with pending graphs.
+
+
+## Adaptive execution 2.4.2-rc1 / Ejecución durable
+
+[Installation, recovery and verification](cli-autonomy/ADAPTIVE-V242.md).

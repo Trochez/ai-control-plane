@@ -1,5 +1,6 @@
 """ACP live monitor (read-only). No commands, job submission, DB writes or process control."""
 import argparse
+from contextlib import closing
 from collections import Counter, defaultdict
 import datetime as dt
 import json
@@ -66,7 +67,7 @@ def snapshot(db):
         active=[dict(r) for r in conn.execute("SELECT "+cols+" FROM jobs WHERE status IN ('RUNNING','QUEUED') ORDER BY created",args)]
         recent=[dict(r) for r in conn.execute("SELECT "+cols+" FROM jobs WHERE status NOT IN ('RUNNING','QUEUED') ORDER BY created DESC LIMIT 150",args)]
         groups=[dict(r) for r in conn.execute("SELECT workspace,status,count(*) AS n FROM jobs GROUP BY workspace,status")]
-        meta=dict(conn.execute("SELECT key,value FROM meta WHERE key IN ('heartbeat','watchdog_mode','adaptive_runtime')"))
+        meta=dict(conn.execute("SELECT key,value FROM meta WHERE key IN ('heartbeat','watchdog_mode','adaptive_runtime','worker_identity')"))
         blocked={r[0] for r in conn.execute("SELECT DISTINCT workspace FROM jobs WHERE status IN ('INTERRUPTED','TIMED_OUT') AND id NOT IN (SELECT job FROM recovery)")}
         wd={};history=[]
         has_wd=conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_watchdog'").fetchone()
@@ -116,7 +117,7 @@ def selected_jobs(active,recent,job_id=None,workspace=None,all_jobs=False):
     if all_jobs:return rows
     return [j for j in rows if j["project"]]
 
-def render(db,c,previous,job_id=None,workspace=None,all_jobs=False,details=False):
+def render(db,c,previous,job_id=None,workspace=None,all_jobs=False,details=False,no_plan=False):
     now=time.time()
     active,recent,groups,meta,blocked,wd,history=snapshot(db)
     running=[j for j in active if j["status"]=="RUNNING"]
@@ -130,9 +131,17 @@ def render(db,c,previous,job_id=None,workspace=None,all_jobs=False,details=False
     hb=float(meta.get("heartbeat",0))
     alive=bool(hb and 0<=now-hb<15)
     samples={j["id"]:process_sample(wd.get(j["id"])) for j in running}
+    identity=json.loads(meta.get("worker_identity","null"))
+    if identity:
+        try:
+            import psutil
+            p=psutil.Process(identity["pid"])
+            alive=alive and p.is_running() and p.create_time()==identity["born"]
+        except Exception:alive=False
     print("="*106)
-    print("ACP LIVE MONITOR V3 | "+stamp(now)+" | SOLO LECTURA | Ctrl+C: cerrar")
+    print("ACP LIVE MONITOR V4 | "+stamp(now)+" | SOLO LECTURA | Ctrl+C: cerrar")
     print(f"Worker supervisor: {'ACTIVO' if alive else 'NO VERIFICADO'} | Heartbeat: {elapsed(now-hb if hb else None)} | Watchdog: {meta.get('watchdog_mode','N/D')}")
+    if identity:print(f"Worker version: {identity.get('version','N/D')} | PID: {identity.get('pid','N/D')} | Identidad: {'VERIFICADA' if alive else 'NO VERIFICADA'}")
     print(f"Slots ocupados: {len(running)}/{cap if cap is not None else 'N/D'} {bar(len(running),cap if type(cap) is int else None)} | Cola: {len(queued)} | Workspaces bloqueados: {len(blocked)}")
     if adaptive:
         print(f"Scheduler: ADAPTATIVO | Maximo fijo: {policy.get('maximum') if policy.get('maximum') is not None else 'NINGUNO'} | Objetivo dinamico: {cap if fresh else 'N/D'} | Holgura adicional: {runtime.get('headroom','N/D') if fresh and runtime.get('reason') not in ('idle_no_demand','draining') else 'N/D'} | Motivo: {runtime.get('reason','N/D') if fresh else 'telemetria no vigente'}")
@@ -165,6 +174,13 @@ def render(db,c,previous,job_id=None,workspace=None,all_jobs=False,details=False
     name=job_id or workspace or ("Todos" if all_jobs else "Adaptive Scheduler V3")
     print(f"\nPROCESO SELECCIONADO: {name} | Workers activos: {mrun} | En cola: {mq}")
     if not matched:print("  Sin trabajos asociados.")
+    life={}
+    with closing(sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True,timeout=3)) as conn:
+        conn.row_factory=sqlite3.Row;conn.execute("PRAGMA query_only=ON")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='acp_job_lifecycle'").fetchone():
+            for j in matched[:(100 if details else max(8,mrun+mq))]:
+                row=conn.execute("SELECT l.*, (SELECT count(*) FROM acp_job_checkpoints c WHERE c.job_id=l.job_id) AS checkpoints FROM acp_job_lifecycle l WHERE job_id=?",(j["id"],)).fetchone()
+                if row:life[j["id"]]=dict(row)
     for j in matched[:(100 if details else max(8,mrun+mq))]:
         k=j["id"];w=wd.get(k);s=samples.get(k);old=previous.get(k);old_process=previous.get("proc:"+k)
         print(f"\n{j['status']:<12} {j['workspace']}/{j['adapter']} | {k}")
@@ -172,6 +188,9 @@ def render(db,c,previous,job_id=None,workspace=None,all_jobs=False,details=False
         started=w.get("started") if w else None
         runtime=(j["finished"] or now)-started if started else None
         print(f"  Desde envio: {elapsed(age)} | Ejecucion real: {elapsed(runtime)} | Workers asignados: {int(j['status']=='RUNNING')}")
+        if k in life:
+            l=life[k];print(f"  Ciclo durable: {l['phase']} | Reintentos pre-lanzamiento: {l['attempts']}/3 | Evidencias persistidas: {l['checkpoints']}")
+            if j["status"]=="QUEUED" and l["not_before"]>now:print(f"  Espera de recuperacion segura: {elapsed(l['not_before']-now)}")
         if w:
             observed=w["observed"];fresh=j["status"]=="RUNNING" and 0<=now-observed<=45
             delta=rate=None
@@ -212,9 +231,9 @@ def render(db,c,previous,job_id=None,workspace=None,all_jobs=False,details=False
             print("  Cola: "+(", ".join(reasons) or "orden de admision")+" | ETA inicio: N/D")
         else:print("  ETA: no aplicable (estado final sin exito)")
     items,changed=backlog()
-    if items and (not workspace or workspace=="ai_control_plane") and not job_id:
+    if items and not no_plan and (not workspace or workspace=="ai_control_plane") and not job_id:
         done=sum(s.upper().startswith("DONE") for _,_,s in items);partial=sum(s.upper().startswith("PARTIAL") for _,_,s in items)
-        print("\nPLAN ADAPTIVE SCHEDULER | avance documental (no esfuerzo)")
+        print("\nPLAN ADAPTIVE SCHEDULER | DOCUMENTO DE BACKLOG (NO ES UN PROCESO ACTIVO)")
         print(f"  {bar(done,len(items),30)} {100*done/len(items):.1f}% | DONE {done}/{len(items)} | PARTIAL {partial} | actualizado {stamp(changed)}")
         print("  ETA global: N/D (sin duraciones comparables por paquete ni ruta critica persistida)")
         print("  "+" | ".join(f"{i}:{'OK' if s.upper().startswith('DONE') else 'PAR' if s.upper().startswith('PARTIAL') else 'PEND'}" for i,_,s in items))
@@ -230,6 +249,7 @@ def main():
     a.add_argument("--once",action="store_true");a.add_argument("--interval",type=float,default=2)
     group=a.add_mutually_exclusive_group();group.add_argument("--job-id");group.add_argument("--workspace");group.add_argument("--all",action="store_true")
     a.add_argument("--details",action="store_true")
+    a.add_argument("--no-plan",action="store_true",help="Hide documentary development backlog")
     a.add_argument("--config",help="Native local worker config.json")
     a.add_argument("--project-root",help="Optional backlog/HANDOFF directory")
     args=a.parse_args()
@@ -240,7 +260,7 @@ def main():
     while True:
         if not args.once and sys.stdout.isatty():print("\033[2J\033[H",end="")
         try:
-            db,c=database(args.config);render(db,c,previous,args.job_id,args.workspace,args.all,args.details)
+            db,c=database(args.config);render(db,c,previous,args.job_id,args.workspace,args.all,args.details,args.no_plan)
         except (sqlite3.Error,OSError,ValueError,KeyError) as ex:
             print("Lectura temporalmente no disponible:",type(ex).__name__,str(ex))
             if args.once:return 1

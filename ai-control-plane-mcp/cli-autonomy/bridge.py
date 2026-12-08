@@ -2,11 +2,11 @@
 import argparse, concurrent.futures, contextlib, hashlib, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 import research_policy
-import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources, adaptive_dag, adaptive_safety
+import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources, adaptive_dag, adaptive_safety, adaptive_lifecycle
 import threading, shutil
 import inactivity_watchdog as watchdog
 
-VERSION = "2.4.1-rc1"
+VERSION = "2.4.2-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -179,6 +179,8 @@ class Queue:
             result=self.public(r,output)
             wd=d.execute("SELECT pid,started,last_progress,steps,idle_seconds,state,observed FROM job_watchdog WHERE job=?",(job_id,)).fetchone()
             if wd: result["watchdog"]=dict(wd)
+            life=adaptive_lifecycle.details(d,job_id)
+            if life:result["lifecycle"]=life
             return result
     def list(self,limit=20):
         if type(limit) is not int or not 1<=limit<=100: raise ValueError("Invalid limit")
@@ -193,20 +195,25 @@ class Queue:
             blocked=[r[0] for r in d.execute("SELECT DISTINCT workspace FROM jobs WHERE status IN ('INTERRUPTED','TIMED_OUT') AND id NOT IN (SELECT job FROM recovery)")]
             age=time.time()-float(h[0]) if h else None
             active=self.active(d)
+            identity=d.execute("SELECT value FROM meta WHERE key='worker_identity'").fetchone()
+            worker_identity=adaptive_lifecycle.worker_identity(json.loads(identity[0])) if identity else None
             telemetry=d.execute("SELECT value FROM meta WHERE key='adaptive_runtime'").fetchone()
             runtime=json.loads(telemetry[0]) if telemetry else {}
             running=d.execute("SELECT count(*) FROM jobs WHERE status='RUNNING'").fetchone()[0]
             pending=d.execute("SELECT count(*) FROM jobs WHERE status='QUEUED'").fetchone()[0]
             events=[dict(r) for r in d.execute("SELECT ts,old,new,reason,job FROM adapter_events ORDER BY id DESC LIMIT 10")]
-        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":active,"configured_default":self.c["default_adapter"],"available_adapters":[n for n in self.c["adapters"] if self.available(n)],"adapter_events":events,"fallback_policy":"pre-launch retry; after launch future jobs only","worker_alive":age is not None and 0<=age<15,"blocked_workspaces":blocked,"workers":runtime.get("target",self.policy.workers) if self.policy.is_adaptive() else self.policy.workers,"scheduler_mode":self.policy.mode,"max_workers":self.policy.maximum if self.policy.is_adaptive() else self.policy.workers,"scheduler_runtime":runtime,"running":running,"pending":pending,"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
+        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":active,"configured_default":self.c["default_adapter"],"available_adapters":[n for n in self.c["adapters"] if self.available(n)],"adapter_events":events,"fallback_policy":"pre-launch retry; after launch future jobs only","worker_alive":age is not None and 0<=age<15 and (worker_identity is None or worker_identity["verified"]),"worker_identity":worker_identity,"blocked_workspaces":blocked,"workers":runtime.get("target",self.policy.workers) if self.policy.is_adaptive() else self.policy.workers,"scheduler_mode":self.policy.mode,"max_workers":self.policy.maximum if self.policy.is_adaptive() else self.policy.workers,"scheduler_runtime":runtime,"running":running,"pending":pending,"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
     def heartbeat(self):
         with self.db(True) as d:
             stamp=str(time.time())
             d.execute("INSERT OR REPLACE INTO meta VALUES('heartbeat',?)",(stamp,))
             d.execute("INSERT OR REPLACE INTO meta VALUES('watchdog_mode','inactivity-v1')")
             d.execute("INSERT OR REPLACE INTO meta VALUES('scheduler_protocol',?)",("dag-v1:"+stamp,))
+            d.execute("INSERT OR REPLACE INTO meta VALUES('worker_identity',?)",(js({"pid":os.getpid(),"born":adaptive_lifecycle.birth(os.getpid()),"version":VERSION,"observed":float(stamp)}),))
     def recover(self):
         with self.db(True) as d:
+            adaptive_lifecycle.recover_unlaunched(d)
+            for row in d.execute("SELECT id FROM jobs WHERE status='RUNNING'").fetchall():adaptive_lifecycle.terminal(d,row[0],"INTERRUPTED")
             d.execute("UPDATE jobs SET status='INTERRUPTED',finished=?,error='Worker restarted; inspect before retry' WHERE status='RUNNING'",(time.time(),))
             d.execute("UPDATE adaptive_reservations SET status='released' WHERE status='reserved' AND job_id IN (SELECT id FROM jobs WHERE status IN ('SUCCEEDED','FAILED','CANCELLED') OR id IN (SELECT job FROM recovery))")
             adaptive_safety.reconcile(d)
@@ -216,19 +223,19 @@ class Queue:
             d.execute("INSERT OR IGNORE INTO recovery SELECT id FROM jobs WHERE workspace=? AND status IN ('INTERRUPTED','TIMED_OUT')",(workspace,))
             d.execute("UPDATE adaptive_reservations SET status='released' WHERE status='reserved' AND job_id IN (SELECT job FROM recovery)")
             adaptive_safety.reconcile(d)
-    def claim(self):
+    def claim(self,durable=False):
         with self.db(True) as d:
             adaptive_dag.propagate(d)
             running=d.execute("SELECT count(*) FROM jobs WHERE status='RUNNING'").fetchone()[0]
             pending=d.execute("SELECT count(*) FROM jobs WHERE status='QUEUED'").fetchone()[0]
             if self.policy_error: return None
             if not self.policy.is_adaptive() and running>=self.policy.workers: return None
-            candidates=d.execute("""SELECT j.*,s.native_id FROM jobs j JOIN sessions s ON s.id=j.session LEFT JOIN acp_graph_nodes n ON n.job_id=j.id WHERE j.status='QUEUED'
+            candidates=d.execute("""SELECT j.*,s.native_id FROM jobs j JOIN sessions s ON s.id=j.session LEFT JOIN acp_graph_nodes n ON n.job_id=j.id LEFT JOIN acp_job_lifecycle l ON l.job_id=j.id WHERE j.status='QUEUED' AND COALESCE(l.not_before,0)<=?
               AND NOT EXISTS(SELECT 1 FROM acp_graph_edges e LEFT JOIN jobs p ON p.id=e.prerequisite WHERE e.job_id=j.id AND (p.id IS NULL OR p.status!='SUCCEEDED'))
               AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.workspace=j.workspace AND (a.status='RUNNING' OR (a.status IN ('INTERRUPTED','TIMED_OUT') AND a.id NOT IN (SELECT job FROM recovery))))
               ORDER BY CASE WHEN j.created<=?-900 THEN 0 ELSE 1 END,
-              CASE WHEN j.created<=?-900 THEN j.created ELSE -(COALESCE(n.priority,0)+CAST(MAX(0,?-j.created)/60 AS INTEGER)) END,j.created,j.id""",(time.time(),time.time(),time.time())).fetchall()
-            for r in candidates:
+              CASE WHEN j.created<=?-900 THEN j.created ELSE -(COALESCE(n.priority,0)+CAST(MAX(0,?-j.created)/60 AS INTEGER)) END,j.created,j.id""",(time.time(),time.time(),time.time(),time.time())).fetchall()
+            for r in adaptive_dag.rank_candidates(d,candidates):
                 if r["workspace"] not in self.c["workspaces"] or r["adapter"] not in self.c["adapters"]:
                     d.execute("UPDATE jobs SET status='CANCELLED',finished=?,error='Policy removed' WHERE id=?",(time.time(),r["id"])); continue
                 resources=self.resource_declarations.get(r["workspace"],{})
@@ -247,7 +254,9 @@ class Queue:
                         continue
                 if not adaptive_safety.acquire(d,r["id"],resources): raise RuntimeError("Atomic lock invariant violated")
                 if self.policy.is_adaptive(): adaptive_safety.probe(d,r["adapter"],r["id"])
-                d.execute("UPDATE jobs SET status='RUNNING' WHERE id=?",(r["id"],)); return dict(r)
+                d.execute("UPDATE jobs SET status='RUNNING' WHERE id=?",(r["id"],))
+                if durable:adaptive_lifecycle.prepared(d,r["id"])
+                return dict(r)
             return None
     def record_adaptive(self,d,running,pending,headroom,target,reason):
         snap=self.admission.last_snapshot
@@ -280,15 +289,23 @@ class Queue:
             elif not pending:
                 self.admission.scale_target=self.admission.scale.update(running,0,0)
                 self.record_adaptive(d,running,pending,0,self.admission.scale_target,"idle_no_demand" if not running else "draining")
-    def watchdog_report(self,j,pid,started,state,last_progress,steps,idle):
+    def mark_launching(self,j):
+        with self.db(True) as d:adaptive_lifecycle.launching(d,j["id"])
+    def mark_launched(self,j,pid,born):
+        with self.db(True) as d:adaptive_lifecycle.launched(d,j["id"],pid,born)
+    def watchdog_report(self,j,pid,started,state,last_progress,steps,idle,born=None,records=()):
         try:
+            metrics=adaptive_lifecycle.proc_metrics(pid,born)
             with self.db(True) as d:
                 d.execute("INSERT OR REPLACE INTO job_watchdog VALUES(?,?,?,?,?,?,?,?)",(j["id"],pid,started,last_progress,steps,idle,state,time.time()))
+                adaptive_lifecycle.report(d,j["id"],metrics,steps,records)
         except sqlite3.Error as e:
             print("Watchdog telemetry write unavailable: "+type(e).__name__,file=sys.stderr,flush=True)
     def finish(self,j,status,code,answer,error,native_id=None):
         with self.db(True) as d:
-            d.execute("UPDATE jobs SET status=?,finished=?,code=?,answer=?,error=? WHERE id=? AND status='RUNNING'",(status,time.time(),code,scrub(answer)[-16000:],scrub(error)[-16000:],j["id"]))
+            cur=d.execute("UPDATE jobs SET status=?,finished=?,code=?,answer=?,error=? WHERE id=? AND status='RUNNING'",(status,time.time(),code,scrub(answer)[-16000:],scrub(error)[-16000:],j["id"]))
+            if cur.rowcount!=1:return
+            adaptive_lifecycle.terminal(d,j["id"],status)
             if status=="SUCCEEDED" and native_id: d.execute("UPDATE sessions SET native_id=? WHERE id=?",(native_id,j["session"]))
             if status in ("SUCCEEDED","FAILED","CANCELLED"): adaptive_schema.release_reservation(d,j["id"])
             if self.policy.is_adaptive(): adaptive_safety.outcome(d,j["adapter"],j["id"],status,error)
@@ -350,6 +367,7 @@ def run_job(q,j):
                 a=c["adapters"][j["adapter"]]
                 try:
                     argv,stream=forge_stream_argv(a,j)
+                    q.mark_launching(j)
                     p=subprocess.Popen(argv,cwd=c["workspaces"][j["workspace"]],env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,shell=False,start_new_session=os.name!="nt")
                     break
                 except OSError:
@@ -357,8 +375,9 @@ def run_job(q,j):
                     if not replacement: raise
                     j=replacement
             started=time.time()
+            born=adaptive_lifecycle.birth(p.pid);q.mark_launched(j,p.pid,born)
             evidence=watchdog.ForgeEvidence(c["workspaces"][j["workspace"]],j.get("native_id") or j["session"]) if stream else None
-            code,timed_out=watchdog.wait(p,c["timeout_seconds"],evidence,Path(temp)/"stdout",lambda status,progress,steps,idle:q.watchdog_report(j,p.pid,started,status,progress,steps,idle))
+            code,timed_out=watchdog.wait(p,c["timeout_seconds"],evidence,Path(temp)/"stdout",lambda status,progress,steps,idle:q.watchdog_report(j,p.pid,started,status,progress,steps,idle,born,evidence.records if evidence else ()))
             if timed_out:
                 state="TIMED_OUT"; error="Inactivity threshold exceeded; process tree quiescence confirmed"
                 if os.name=="nt":
@@ -422,7 +441,7 @@ def worker(c,once=False):
             # One thread per admitted job, no fixed executor ceiling. Transactional
             # claim is the authority on resource budget and workspace exclusion.
             while True:
-                j=q.claim()
+                j=q.claim(durable=True)
                 if not j: break
                 f=concurrent.futures.Future()
                 thread=threading.Thread(target=execute,args=(f,j),name="acp-job-"+j["id"])

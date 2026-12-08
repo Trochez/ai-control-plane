@@ -605,3 +605,8 @@ GO exige selfcheck/pruebas base, probe combinado de 35 herramientas, heartbeat r
 ## Adaptive scheduler 2.4.1-rc1 / Scheduler adaptativo
 
 [Installation, DAG API, resource policy, monitor, qualification and limitations](ai-control-plane-mcp/cli-autonomy/ADAPTIVE-V241.md). Release candidate; do not downgrade with pending graphs.
+
+
+## Adaptive execution 2.4.2-rc1 / Ejecución durable
+
+[Installation, recovery and verification](ai-control-plane-mcp/cli-autonomy/ADAPTIVE-V242.md).

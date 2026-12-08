@@ -48,6 +48,10 @@ class DagTests(unittest.TestCase):
     def test_old_worker_refused(self):
         with self.q.db(True) as d:d.execute("DELETE FROM meta WHERE key='scheduler_protocol'")
         with self.assertRaises(ValueError):self.graph([self.node("a")])
+    def test_critical_path_depth_tie_break(self):
+        g=self.graph([self.node("a_short"),self.node("z_long","b"),self.node("zz_child","b",["z_long"])])
+        ids={n["name"]:n["job_id"] for n in g["nodes"]}
+        self.assertEqual(self.q.claim()["id"],ids["z_long"])
     def test_priority_and_starvation(self):
         old=self.q.submit("a","old","old-dag-job")
         g=self.graph([self.node("b","b",priority=100)])

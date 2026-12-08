@@ -87,9 +87,17 @@ try {
         $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
         $principal=New-Object Security.Principal.WindowsPrincipal($identity)
         if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'Open PowerShell as Administrator and rerun with -Elevated.'}
-        if (@(Get-WorkerProcesses).Count -gt 0 -or @(Get-Tunnels).Count -gt 0) {throw 'Elevated startup requires stopped ACP worker and tunnel; drain jobs first.'}
+        $existing=@(Get-WorkerProcesses)
+        if ($existing.Count -gt 1) {throw 'Multiple ACP workers; inspect locally'}
+        if ($existing.Count -eq 1) {
+            $identityCheck=Get-Doctor
+            if (-not $identityCheck.worker_alive -or -not $identityCheck.worker_identity.verified -or $identityCheck.worker_identity.pid -ne $existing[0].ProcessId -or $identityCheck.worker_identity.elevated -ne $true) {
+                throw 'Existing worker elevation/identity not verified; drain and stop that worker locally before elevated startup.'
+            }
+            Write-Host 'ELEVATED_WORKER=ALREADY_ACTIVE_VERIFIED'
+        }
         Write-Warning 'Administrator worker and Forge inherit elevated OS privileges. Use only with trusted jobs and workspaces.'
-        Write-Host 'ELEVATED_LAUNCHER_TOKEN=PASS'
+        Write-Host 'ELEVATED_LAUNCHER=PASS'
     }
     $config = Get-Content -LiteralPath $Cfg -Raw | ConvertFrom-Json -ErrorAction Stop
     if (-not $config.enabled) { throw 'Local autonomous agents are not enabled.' }
@@ -148,7 +156,7 @@ try {
     if ($grantActive) { Write-Host 'RESEARCH_GRANT=ACTIVE' } else { Write-Host 'RESEARCH_GRANT=INACTIVE (not automatically authorized)' }
     $workerCount=@(Get-WorkerProcesses).Count
     if ($workerCount -gt 1) {throw 'Multiple ACP worker processes; inspect locally'}
-    if ($workerCount -eq 1 -and $doctor.worker_alive -eq $true) {
+    if ($workerCount -eq 1 -and $doctor.worker_alive -eq $true -and $doctor.worker_identity.verified -eq $true) {
         Write-Host 'WORKER=ALREADY_ACTIVE (process and heartbeat verified)'
     } elseif ($workerCount -eq 1) {
         throw 'Worker process exists but heartbeat is unhealthy; inspect it, do not duplicate.'
@@ -158,10 +166,14 @@ try {
         Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
         try { Start-Console $Worker } finally { $env:CONTROL_PLANE_API_KEY = $key }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
-        # Wait beyond the 15s heartbeat TTL so the previous worker cannot satisfy startup.
-        $freshAfter=(Get-Date).AddSeconds(16)
-        do { Start-Sleep -Seconds 1; $doctor = Get-Doctor } until (((Get-Date) -ge $freshAfter -and $doctor.worker_alive -eq $true -and @(Get-WorkerProcesses).Count -eq 1) -or (Get-Date) -ge $deadline)
-        if ((Get-Date) -lt $freshAfter -or $doctor.worker_alive -ne $true -or @(Get-WorkerProcesses).Count -ne 1) { throw 'Fresh worker heartbeat or process missing; inspect its terminal.' }
+        # PID and creation time are independently verified by the new doctor.
+        $ready=$false
+        do {
+            Start-Sleep -Seconds 1; $doctor=Get-Doctor; $ps=@(Get-WorkerProcesses)
+            $ready=$ps.Count -eq 1 -and $doctor.worker_alive -eq $true -and $doctor.worker_identity.verified -eq $true -and $doctor.worker_identity.pid -eq $ps[0].ProcessId
+            if ($Elevated) {$ready=$ready -and $doctor.worker_identity.elevated -eq $true}
+        } until ($ready -or (Get-Date) -ge $deadline)
+        if (-not $ready) {throw 'Fresh worker identity, heartbeat or elevation missing; inspect its terminal.'}
         Write-Host 'WORKER=PASS'
     }
     $env:CONTROL_PLANE_API_KEY = $key
@@ -178,7 +190,7 @@ try {
         Write-Host 'TUNNEL_PROCESS=PASS (not a remote handshake)'
     }
     $doctor = Get-Doctor
-    if ($doctor.worker_alive -ne $true -or @(Get-WorkerProcesses).Count -ne 1 -or $doctor.blocked_workspaces -contains $Workspace) { throw 'Final worker check failed.' }
+    if ($doctor.worker_alive -ne $true -or $doctor.worker_identity.verified -ne $true -or @(Get-WorkerProcesses).Count -ne 1 -or $doctor.blocked_workspaces -contains $Workspace -or ($Elevated -and $doctor.worker_identity.elevated -ne $true)) { throw 'Final worker check failed.' }
     $doctor | ConvertTo-Json -Compress -Depth 6
     Write-Host 'LOCAL_READY=PASS'
     Write-Host 'WSL_SANDBOX_ACCEPTANCE=NOT_TESTED_BY_LAUNCHER'

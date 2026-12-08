@@ -12,7 +12,7 @@ import sqlite3
 import time
 from typing import Mapping
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 MIGRATIONS = (
     """
@@ -86,8 +86,8 @@ def migrate(db) -> int:
         return current
     for stmt in MIGRATIONS:
         db.execute(stmt)
-    import adaptive_dag, adaptive_safety
-    adaptive_dag.migrate(db); adaptive_safety.migrate(db)
+    import adaptive_dag, adaptive_safety, adaptive_lifecycle
+    adaptive_dag.migrate(db); adaptive_safety.migrate(db); adaptive_lifecycle.migrate(db)
     set_schema_version(db, SCHEMA_VERSION)
     return SCHEMA_VERSION
 
@@ -96,12 +96,12 @@ def reserve(db, job_id: str, workspace: str, adapter: str, cpu_cores: float,
             ram_bytes: int, disk_bytes: int, vram_bytes: int, provider_slots: int) -> bool:
     """Atomically insert a reservation. Returns False if already reserved."""
     try:
-        db.execute(
+        cur=db.execute(
             "INSERT INTO adaptive_reservations(job_id,workspace,adapter,cpu_cores,ram_bytes,disk_bytes,vram_bytes,provider_slots,created,status)"
-            " VALUES(?,?,?,?,?,?,?,?,?,'reserved')",
+            " VALUES(?,?,?,?,?,?,?,?,?,'reserved') ON CONFLICT(job_id) DO UPDATE SET workspace=excluded.workspace,adapter=excluded.adapter,cpu_cores=excluded.cpu_cores,ram_bytes=excluded.ram_bytes,disk_bytes=excluded.disk_bytes,vram_bytes=excluded.vram_bytes,provider_slots=excluded.provider_slots,created=excluded.created,status='reserved' WHERE adaptive_reservations.status='released'",
             (job_id, workspace, adapter, cpu_cores, ram_bytes, disk_bytes, vram_bytes, provider_slots, time.time()),
         )
-        return True
+        return cur.rowcount==1
     except sqlite3.IntegrityError:
         return False
 

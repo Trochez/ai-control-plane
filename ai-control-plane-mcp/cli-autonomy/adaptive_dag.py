@@ -1,8 +1,8 @@
 """Transactional DAG persistence. Callers own the SQLite write transaction."""
 from __future__ import annotations
-import hashlib,json,math,re,time
+import hashlib,json,math,re,time,statistics
 from dataclasses import asdict
-from adaptive_graph import Graph,Node,duration_estimate
+from adaptive_graph import Graph,Node,duration_estimate,quantile
 
 DDL=(
 """CREATE TABLE IF NOT EXISTS acp_graphs(id TEXT PRIMARY KEY, idem TEXT NOT NULL UNIQUE, digest TEXT NOT NULL, created REAL NOT NULL)""",
@@ -94,13 +94,47 @@ def snapshot(db,graph_id):
           WHERE n.signature=? AND j.adapter=? AND j.status='SUCCEEDED' AND j.finished>=w.started ORDER BY j.finished DESC LIMIT 100""",(signature,r["adapter"]))]
         est=duration_estimate(values)
         remaining=None
-        if r["status"]=="SUCCEEDED":remaining=0;total+=1
-        elif r["status"]=="QUEUED" and est and all(d["status"]=="SUCCEEDED" or d["job_id"] in ids for d in deps):remaining=est.central
-        # Running conditional remaining duration needs separate survival evidence.
+        remaining_range=None
+        if r["status"]=="SUCCEEDED":remaining=0;remaining_range=[0,0];total+=1
+        elif r["status"]=="QUEUED" and est and all(d["status"]=="SUCCEEDED" or d["job_id"] in ids for d in deps):remaining=est.central;remaining_range=[est.low,est.high]
+        elif r["status"]=="RUNNING" and r["started"] is not None and len(values)>=5:
+            age=max(0,time.time()-r["started"]);tail=[v-age for v in values if v>age]
+            if len(tail)>=3:remaining=statistics.median(tail);remaining_range=[quantile(tail,.1),quantile(tail,.9)]
+        r["remaining_seconds"]=remaining
+        r["remaining_range_seconds"]=remaining_range
         durations[r["job_id"]]=remaining
         r["duration_estimate"]=asdict(est) if est else None
     graph=Graph(nodes);critical,paths=graph.critical_remaining(durations)
     plan=None
     if critical and all(x is not None for x in critical.values()):
-        k=max(critical,key=critical.get);plan={"seconds":critical[k],"path":paths[k],"basis":"dependency-only lower-bound estimate; excludes resource contention","confidence":"low"}
+        k=max(critical,key=critical.get)
+        low,_=graph.critical_remaining({r["job_id"]:r["remaining_range_seconds"][0] for r in rows})
+        high,_=graph.critical_remaining({r["job_id"]:r["remaining_range_seconds"][1] for r in rows})
+        plan={"seconds":critical[k],"range_seconds":[max(low.values()),max(high.values())],"path":paths[k],"basis":"dependency-only empirical estimate; excludes resource contention; not a calibrated interval","confidence":"low"}
     return {"graph_id":graph_id,"created":g["created"],"nodes":rows,"succeeded":total,"total":len(rows),"critical_path":plan}
+
+def rank_candidates(db,rows,now=None):
+    """Only graph candidates need critical-path evaluation; unknown duration uses depth.
+    Starvation and explicit priority remain stronger than the critical-path tie break.
+    """
+    now=time.time() if now is None else now
+    graph_ids={}
+    for row in rows:
+        x=db.execute("SELECT graph_id,priority FROM acp_graph_nodes WHERE job_id=?",(row["id"],)).fetchone()
+        if x:graph_ids[row["id"]]=(x[0],x[1])
+    if not graph_ids:return rows
+    scores={}
+    for gid in {x[0] for x in graph_ids.values()}:
+        g=snapshot(db,gid);ns=g["nodes"];ids={n["job_id"] for n in ns}
+        graph=Graph(Node(n["job_id"],tuple(d["job_id"] for d in n["dependencies"] if d["job_id"] in ids),n["priority"],n["created"]) for n in ns)
+        duration={n["job_id"]:n["remaining_seconds"] for n in ns}
+        measured,_=graph.critical_remaining(duration)
+        depth,_=graph.critical_remaining({n["job_id"]:0 if n["status"]=="SUCCEEDED" else 1 for n in ns})
+        for j in ids:scores[j]=(measured[j],depth[j])
+    def key(row):
+        j=row["id"];age=max(0,now-row["created"])
+        if age>=900:return (0,row["created"],0,0,0,j)
+        priority=graph_ids.get(j,(None,0))[1]+int(age//60)
+        measured,depth=scores.get(j,(None,0))
+        return (1,-priority,-(measured if measured is not None else 0),-depth,row["created"],j)
+    return sorted(rows,key=key)

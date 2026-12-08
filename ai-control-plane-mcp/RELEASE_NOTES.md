@@ -51,3 +51,8 @@
 ## Adaptive scheduler 2.4.1-rc1 / Scheduler adaptativo
 
 [Installation, DAG API, resource policy, monitor, qualification and limitations](cli-autonomy/ADAPTIVE-V241.md). Release candidate; do not downgrade with pending graphs.
+
+
+## Adaptive execution 2.4.2-rc1 / Ejecución durable
+
+[Installation, recovery and verification](cli-autonomy/ADAPTIVE-V242.md).

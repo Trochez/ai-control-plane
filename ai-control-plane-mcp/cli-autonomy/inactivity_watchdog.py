@@ -37,7 +37,7 @@ class ForgeEvidence:
     def __init__(self,root,session):
         self.root=Path(root).resolve();self.session=session
         self.pending={};self.seen=set();self.artifacts=set()
-        self.count=0;self.offset=0;self.discard=False;self.backlog=False
+        self.count=0;self.offset=0;self.discard=False;self.backlog=False;self.records=[]
     def event(self,e):
         if not isinstance(e,dict) or e.get("session_id")!=self.session:return False
         msg=e.get("message")
@@ -67,6 +67,8 @@ class ForgeEvidence:
                     self.artifacts.add(key)
                 elif n not in READS:continue
                 self.seen.add(sig);self.count+=1;advanced=True
+                self.records.append((self.count,'artifact_observed' if n in MUTATIONS else 'tool_completed',sig,after if n in MUTATIONS else None))
+                if len(self.records)>4096:self.records=self.records[-4096:]
         return advanced
     def consume(self,path):
         advanced=False;self.backlog=False
