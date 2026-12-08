@@ -1,5 +1,31 @@
 # AI Control Plane — MCP Bridge y agentes CLI autónomos
 
+## Forge Full por defecto y elevación opcional del SO (2026-12-08)
+
+ACP ejecuta Forge con el parámetro nativo explícito `--mode bypass` tanto en sesiones nuevas como reanudadas. Forge lo denomina **Full**; `accept-edits` es Auto-edit. Una tarea expresamente de revisión puede conservar la intención independiente `ReadOnlyReview`. No cambia la selección nativa del proveedor ni del modelo. Full elimina las confirmaciones habituales de Forge; úsalo únicamente con instrucciones y espacios de trabajo confiables. Un directorio de trabajo no constituye un sandbox del SO y Full no equivale a elevación.
+
+**Instalación Multi-CLI 2.3.0-rc1 existente:** abre PowerShell local, permite que terminen los trabajos actuales y pausa los nuevos envíos. Desde el checkout vigente:
+
+```powershell
+Set-Location .\ai-control-plane-mcp\cli-autonomy
+.\Update-ACP-ForgeFull.ps1 -Workspace test
+```
+
+El actualizador específico prueba el candidato, verifica la cola, respalda la configuración, registro y launcher instalados, modifica únicamente el adaptador Forge y reinicia ACP. No termina trabajos activos. Conserva disponible localmente la credencial del túnel; no la imprimas. `-InstallOnly` deja ACP detenido tras instalar. Para versiones anteriores del bridge utiliza primero la actualización Multi-CLI descrita abajo; la instalación desde cero ya crea las plantillas Full.
+
+**Arranque como administrador:** abre PowerShell local como administrador, con ACP detenido, y añade `-Elevated` al actualizador. En los siguientes arranques:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -CLI forge -Workspace test -Elevated
+```
+
+Omite `-Elevated` para el arranque normal. El parámetro comprueba el token real de administrador y que la terminal sea interactiva; un worker activo no puede elevarse en caliente. Eleva el worker Windows/Forge, no el gateway WSL no-root existente. No otorga permisos root arbitrarios al túnel remoto ni cambia las reglas de aprobación del MCP.
+
+**Gateway root local en Linux/WSL (opcional y separado):** revisa e instala el gateway en una ubicación propiedad de root y no escribible por grupo/otros (por defecto `/opt/acp-mcp/ai-control-plane-mcp`), prepara configuración y estado privados e independientes de root y usa una copia de `Start-ACP-Root.sh` propiedad de root. Consulta la [guía de instalación en español](ai-control-plane-mcp/docs/INSTALL_ES.md) para la configuración exacta. No reutilices estado, credenciales o grants de la instancia normal ni conectes el túnel remoto. Se mantienen las aprobaciones exactas y se prohíbe la confianza persistente de comandos arbitrarios para root. El launcher está orientado a Linux/WSL; macOS no ha sido calificado.
+
+**Calificación:** el candidato pasó 28 pruebas del bridge en Windows; Forge instalado reportó `system/init.permissionMode=bypassPermissions` en inicio y reanudación (mock y OmniRoute real), con creación y edición reales de un archivo aislado. Pasaron las verificaciones sintácticas PowerShell y Bash. No se ha validado aún la activación en el worker MCP operativo, un reinicio completo del equipo ni el arranque elevado/root efectivo. GO del candidato no implica GO de producción.
+
+
 [English](README.md) · [Guía completa de instalación](ai-control-plane-mcp/docs/INSTALL_ES.md) · [Referencia del bridge](ai-control-plane-mcp/cli-autonomy/README.md)
 
 **Versión Windows vigente:** 2.3.0-rc1 en la rama `feat/multi-cli-router-v23`. La sección Multi-CLI prevalece sobre los procedimientos de actualización Windows anteriores. La guía específica incluye cómo obtener el código limpio en cualquier PC.

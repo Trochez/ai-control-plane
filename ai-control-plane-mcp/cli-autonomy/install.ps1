@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 # Fail before any installation changes if a shipped PowerShell script is malformed.
-foreach ($name in @('install.ps1','Update-ACP-Research.ps1','Update-ACP-22-OneShot.ps1','Start-ACP-OneShot.ps1','start-worker.ps1','start-tunnel.ps1')) {
+foreach ($name in @('install.ps1','Update-ACP-Research.ps1','Update-ACP-22-OneShot.ps1','Start-ACP-OneShot.ps1','start-worker.ps1','start-tunnel.ps1','Update-ACP-ForgeFull.ps1')) {
     $tokens = $null
     $parseErrors = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $name), [ref]$tokens, [ref]$parseErrors)
@@ -48,8 +48,8 @@ if($Codex){
 $Forge=if($ForgePath){(Resolve-Path -LiteralPath $ForgePath).Path}else{(Get-Command forge.exe -ErrorAction SilentlyContinue).Source}
 if($Forge){
  $Help=(& $Forge run --help | Out-String)
- if($LASTEXITCODE -eq 0 -and $Help -match '--session-id' -and $Help -match '--resume' -and $Help -match '--output-format' -and $Help -match '--no-publish-to-fleet'){
-  $Adapters.forge=@{session_mode='assigned';result_format='forge-json';start=@($Forge,'run','--no-publish-to-fleet','--output-format','json','--session-id','{session}','{prompt}');resume=@($Forge,'run','--no-publish-to-fleet','--output-format','json','--resume','{session}','{prompt}')}
+ if($LASTEXITCODE -eq 0 -and $Help -match '--session-id' -and $Help -match '--resume' -and $Help -match '--output-format' -and $Help -match '--no-publish-to-fleet' -and $Help -match '--mode' -and $Help -match 'bypass'){
+  $Adapters.forge=@{session_mode='assigned';result_format='forge-json';start=@($Forge,'run','--mode','bypass','--no-publish-to-fleet','--output-format','json','--session-id','{session}','{prompt}');resume=@($Forge,'run','--mode','bypass','--no-publish-to-fleet','--output-format','json','--resume','{session}','{prompt}')}
  }
 }
 if(-not $Adapters.ContainsKey($DefaultAdapter)){throw 'Default CLI not detected or incompatible; configure a native executable explicitly.'}

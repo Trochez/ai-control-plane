@@ -59,9 +59,33 @@ class MultiCLI(unittest.TestCase):
             with self.assertRaises(ValueError):parse()
             r[field]=old
     def test_registry_forge(self):
-        with patch("cli_registry.executable",side_effect=lambda n,e=None:sys.executable if n=="forge" else None),patch("cli_registry.help_text",return_value="--session-id --resume --output-format --no-publish-to-fleet"):
+        with patch("cli_registry.executable",side_effect=lambda n,e=None:sys.executable if n=="forge" else None),patch("cli_registry.help_text",return_value="--session-id --resume --output-format --no-publish-to-fleet --mode bypass"):
             discover(self.c)
         self.assertEqual(self.c["adapters"]["forge"]["result_format"],"forge-json")
         self.assertNotIn("--model",self.c["adapters"]["forge"]["start"])
         self.assertIn("--no-publish-to-fleet",self.c["adapters"]["forge"]["start"])
+        for kind in ("start","resume"):
+            argv=self.c["adapters"]["forge"][kind]
+            self.assertEqual(argv.count("--mode"),1)
+            self.assertEqual(argv[argv.index("--mode")+1],"bypass")
+    def test_registry_migrates_existing_forge(self):
+        a=self.c["adapters"]["forge"]
+        a["result_format"]="forge-json"
+        a["start"]=[sys.executable,"run","--session-id","{session}","{prompt}"]
+        a["resume"]=[sys.executable,"run","--resume","{session}","{prompt}"]
+        pax_before=json.dumps(self.c["adapters"]["pax"],sort_keys=True)
+        with patch("cli_registry.executable",side_effect=lambda n,e=None:sys.executable if n=="forge" else None),patch("cli_registry.help_text",return_value="--session-id --resume --output-format --no-publish-to-fleet --mode bypass"):
+            discover(self.c)
+            first=json.dumps(self.c["adapters"]["forge"],sort_keys=True)
+            discover(self.c)
+        self.assertEqual(first,json.dumps(self.c["adapters"]["forge"],sort_keys=True))
+        self.assertEqual(pax_before,json.dumps(self.c["adapters"]["pax"],sort_keys=True))
+        for kind in ("start","resume"):
+            argv=self.c["adapters"]["forge"][kind]
+            self.assertEqual(argv.count("--mode"),1)
+            self.assertEqual(argv[argv.index("--mode")+1],"bypass")
+            self.assertNotIn("--model",argv)
+            self.assertEqual(argv.count("{session}"),1)
+            self.assertEqual(argv.count("{prompt}"),1)
+
 if __name__=="__main__":unittest.main()

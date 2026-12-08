@@ -1,5 +1,48 @@
 # AI Control Plane MCP — Installation and operations (English)
 
+## Forge Full by default and optional OS elevation (2026-12-08)
+
+Forge runs from ACP with the explicit native flag `--mode bypass` in both the new-session and resume templates. Forge labels this **Full**; `accept-edits` is Auto-edit. An explicitly read-only task can still have the independent `ReadOnlyReview` intent. Native provider/model selection is unchanged. Full removes normal Forge approval prompts; use it only for trusted local workspaces and instructions. A workspace path is not an OS sandbox, and Full is not OS elevation.
+
+**Existing Multi-CLI 2.3.0-rc1 installation:** open a local PowerShell terminal, allow existing jobs to finish and pause new submissions. From the current checkout:
+
+```powershell
+Set-Location .\ai-control-plane-mcp\cli-autonomy
+.\Update-ACP-ForgeFull.ps1 -Workspace test
+```
+
+The targeted updater tests the candidate, checks the queue, backs up the installed config/registry/launcher, modifies only the Forge adapter and restarts ACP. It refuses to terminate active jobs. Keep the existing tunnel runtime credential available locally; never print it. `-InstallOnly` leaves ACP stopped after installation. For older bridge versions, use the Multi-CLI upgrade described below first; a fresh installation already creates the Full templates.
+
+**Administrator startup:** open PowerShell as Administrator locally, with ACP stopped, and add `-Elevated` to the updater. On subsequent launches:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -CLI forge -Workspace test -Elevated
+```
+
+Omit `-Elevated` for a normal launch. The switch verifies the actual administrator token and local interactive terminal; a running worker cannot be elevated in place. It elevates the Windows worker/Forge, not the existing non-root WSL gateway. It does not grant arbitrary root privileges to the remote tunnel or change local MCP approval rules.
+
+**Linux/WSL local root gateway (optional and separate):** review and install the gateway in a root-owned, non-world/group-writable location (default `/opt/acp-mcp/ai-control-plane-mcp`), prepare a separate private root configuration and state, then use the root-owned copy of `Start-ACP-Root.sh`. For details and exact configuration, see the root configuration below. Do not reuse the normal instance's state, credentials or grants, or attach the remote tunnel. Exact action approvals remain in force and persistent arbitrary-command trust is forbidden for a root gateway. The local root launcher is Linux/WSL-oriented, not a tested macOS deployment.
+
+**Qualification:** the candidate passed 28 bridge tests on Windows; the installed Forge executable reported native `system/init.permissionMode=bypassPermissions` in new and resumed sessions (mock and real OmniRoute), and a real isolated file create/edit passed. PowerShell and Bash syntax checks passed. Activation in the live MCP worker, a cold reboot, and effective elevated/root startup were not yet validated. A successful candidate test is not a production GO.
+
+### Separate local root instance: exact prerequisites (Linux/WSL)
+
+From a locally authenticated administrator terminal, review the root launcher and gateway code before installing them under root-controlled paths. Do not execute a root launcher directly from a writable shared checkout. The launcher requires a root-owned tree without group/other write access, including the virtual environment and Python code. Use an independent root state directory (0700) and config (0600):
+
+```toml
+[roots]
+maintenance = "/absolute/path/to/approved/maintenance/workspace"
+[server]
+state_dir = "/root/.local/state/acp-mcp-root"
+host = "127.0.0.1"
+port = 8766
+allow_unauthenticated_loopback = false
+http_token_env = "ACP_HTTP_BEARER_TOKEN"
+```
+
+Save as `/root/.config/acp-mcp-root/config.toml`. Set a separate, strong `ACP_HTTP_BEARER_TOKEN` privately in that root terminal, then invoke `bash /root/path/to/reviewed/Start-ACP-Root.sh` and confirm `START_LOCAL_ROOT`. It uses the root-owned gateway installation at the default path, or an explicit root-owned path argument. Keep port 8766 authenticated on loopback; do not attach a remote tunnel. Use local exact action approvals and stop the process when finished. Running as root does not bypass application-level restrictions, remote SSH identity, or OS-specific protections.
+
+
 [Español](INSTALL_ES.md) · [Original project README](../README.md) · [Security model](../SECURITY.md)
 
 ## Current Windows Multi-CLI procedure (2.3.0-rc1)
@@ -28,7 +71,7 @@ $Workspace = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Test'
 .\install.ps1 -Workspace $Workspace -Alias test -DefaultAdapter forge -EnableAutonomousAgents
 ```
 
-For an existing installation, do not run install.ps1 or overwrite config.json. Run `.\Update-ACP-MultiCLI-OneShot.ps1 -CLI forge -Workspace test` from this checkout (add `-ForgePath` if necessary). Preserve the existing runtime key and tunnel profile.
+For an existing installation older than Multi-CLI 2.3.0-rc1, do not run install.ps1 or overwrite config.json. Run `.\Update-ACP-MultiCLI-OneShot.ps1 -CLI forge -Workspace test` from this checkout (add `-ForgePath` if necessary). Preserve the existing runtime key and tunnel profile.
 
 ## Windows host CLI routing (Multi-CLI 2.3.0-rc1)
 

@@ -10,7 +10,8 @@ param(
     [switch]$ChooseCLI,
     [switch]$SelectOnly,
     [string]$ForgePath = '',
-    [switch]$RequireResearchGrant
+    [switch]$RequireResearchGrant,
+    [switch]$Elevated
 )
 $ErrorActionPreference = 'Stop'
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
@@ -43,6 +44,15 @@ function Get-Tunnels {
     Get-Process -Name tunnel-client -ErrorAction SilentlyContinue
 }
 try {
+    if ($Elevated) {
+        if ([Console]::IsInputRedirected) {throw 'Elevated startup must be initiated from a local interactive administrator terminal.'}
+        $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+        $principal=New-Object Security.Principal.WindowsPrincipal($identity)
+        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'Open PowerShell as Administrator and rerun with -Elevated.'}
+        if (@(Get-WorkerProcesses).Count -gt 0 -or @(Get-Tunnels).Count -gt 0) {throw 'Elevated startup requires stopped ACP worker and tunnel; drain jobs first.'}
+        Write-Warning 'Administrator worker and Forge inherit elevated OS privileges. Use only with trusted jobs and workspaces.'
+        Write-Host 'ELEVATED_LAUNCHER_TOKEN=PASS'
+    }
     foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe)) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing: $f" }
     }
@@ -81,8 +91,19 @@ try {
     if (@($selection.available_adapters).Count -eq 0) {throw 'No registered executable available'}
     Write-Host "ACTIVE_CLI=$($selection.default_adapter)"
     if ($SelectOnly) {Write-Host 'CLI_SELECTION=PASS';return}
+
     $config = Get-Content -LiteralPath $Cfg -Raw | ConvertFrom-Json -ErrorAction Stop
     if (-not $config.enabled) { throw 'Local autonomous agents are not enabled.' }
+    if ($config.adapters.PSObject.Properties['forge']) {
+        foreach ($kind in @('start','resume')) {
+            $argv=@($config.adapters.forge.$kind)
+            $idx=[array]::IndexOf($argv,'--mode')
+            if ($idx -lt 0 -or $idx+1 -ge $argv.Count -or $argv[$idx+1] -ne 'bypass' -or @($argv|Where-Object {$_ -eq '--mode'}).Count -ne 1) {
+                throw "Forge $kind is not configured for Full. Drain and stop ACP, then run the Forge Full upgrade."
+            }
+        }
+        Write-Host 'FORGE_PERMISSION_MODE=Full (start/resume templates)'
+    }
     foreach ($entry in $config.workspaces.PSObject.Properties) {
         if (-not ($entry.Value -is [string]) -or -not [IO.Path]::IsPathRooted($entry.Value) -or
             -not (Test-Path -LiteralPath $entry.Value -PathType Container)) {
