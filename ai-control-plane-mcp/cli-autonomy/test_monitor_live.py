@@ -1,4 +1,5 @@
-import contextlib, importlib.util, io, sqlite3, tempfile, time, unittest
+import contextlib, importlib.util, io, json, sqlite3, tempfile, time, unittest
+from unittest.mock import patch
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("monitor_v5",Path(__file__).with_name("monitor_adaptive.py"))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -87,6 +88,38 @@ class Tests(unittest.TestCase):
         self.assertIsNone(m.critical(nodes,{"a":2,"b":4,"c":7},[],True))
     def test_stale_rate_is_unknown(self):
         self.assertIsNone(m.observed_rate([1,2,3,4],1000,10))
+    def native_event(self,role,item,session="s"):
+        return {"type":role,"session_id":session,"message":{"content":[item]}}
+    def test_live_native_counts(self):
+        reader=m.NativeActivity("s")
+        start=lambda i,name:self.native_event("assistant",{"type":"tool_use","id":i,"name":name,"input":{"command":"secret not displayed"}})
+        end=lambda i,error:self.native_event("user",{"type":"tool_result","tool_use_id":i,"is_error":error})
+        reader.event(start("1","shell"));reader.event(start("2","run_code"));reader.event(start("3","write_file"))
+        reader.event(start("1","shell"));reader.event(end("1",False));reader.event(end("1",False));reader.event(end("2",True))
+        reader.event(self.native_event("assistant",{"type":"tool_use","id":"wrong","name":"shell"},"other"))
+        result=reader.summary()
+        self.assertEqual((result["issued"],result["ok"],result["errors"],result["pending"]),(3,1,1,1))
+        self.assertNotIn("secret",str(result))
+    def test_native_incremental_partial_line(self):
+        reader=m.NativeActivity("s")
+        f=Path(self.tmp.name)/"stdout"
+        first=self.native_event("assistant",{"type":"tool_use","id":"1","name":"shell"})
+        second=self.native_event("user",{"type":"tool_result","tool_use_id":"1","is_error":False})
+        f.write_bytes((json.dumps(first)+"\n"+json.dumps(second)).encode())
+        reader.consume(f);self.assertEqual(reader.summary()["pending"],1);self.assertTrue(reader.summary()["partial"])
+        with f.open("ab") as out:out.write(b"\n")
+        reader.consume(f);self.assertEqual(reader.summary()["completed"],1);self.assertFalse(reader.summary()["partial"])
+        reader.consume(f);self.assertEqual(reader.summary()["completed"],1)
+    def test_no_fabricated_functional_percentage(self):
+        self.job("a","RUNNING",started=self.now-10)
+        j=self.snap()
+        cli=dict(issued=11,completed=9,ok=7,errors=2,pending=2,last=self.now-5,last_tool="shell",events=20,partial=False)
+        with patch.object(m,"native_stream",return_value=(cli,None)):
+            _,cards,_=m.render(j,{"workers":2},self.now,{})
+        text="\n".join(cards[0])
+        self.assertIn("Progreso global:",text);self.assertIn("N/D (total de tareas desconocido)",text)
+        self.assertIn("81.8% finalizadas (9/11)",text);self.assertIn("errores 2",text)
+        self.assertIn("no es porcentaje global",text)
     def test_activity_matches_process_identity(self):
         old={"members":{(1,1):(1,100,100),(2,2):(2,200,200)}}
         new={"members":{(2,2):(3,210,210),(1,1):(2,110,110)}}

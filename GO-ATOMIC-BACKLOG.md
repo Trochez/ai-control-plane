@@ -37,6 +37,7 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | ROOT-02 | ROOT-01 | Qualify isolated Linux profile | Actual authorized local environment; do not elevate remotely | PENDING |
 | MON-01 | — | Cross-platform terminal/layout test | No historical cards; changed rows only; narrow terminal | PENDING |
 | MON-02 | MON-01 | Real Linux/macOS interactive qualification | Explicit unsupported cases | PENDING |
+| MON-03 | MON-01 | Native plan or explicit workload total instrumentation | Verified denominator, monotonic scoped units and no fabricated global percent; preserve original job prompt semantics | PENDING |
 | DOC-01 | all feature gates | Consolidated EN/ES instructions | Install/start/monitor/stop/recovery/rollback, limitations | PENDING |
 | QA-01 | feature gates | Windows/Linux regression and CI | Exact SHA and pass/fail/skip | PENDING |
 | QA-02 | QA-01,BOOT-02,ROL-02 | End-to-end maintenance acceptance | Fresh proxy, native adapters, queue integrity | PENDING |
@@ -50,3 +51,6 @@ Code commit 54ef1b010d2cad60b841df1d21f3575a64b195f5 pushed to draft PR5. Window
 
 ## REC-01..04 qualification
 Windows 133/133, WSL targeted 18/18, real crash/restart PASS. See cli-autonomy/RECOVERY-QUALIFICATION.md. No live deployment; fixed profile only. Next atomic REC-05 (controller-owned constrained workload integration), REC-06 (real admission/recovery qualification); keep REC-03/04 partial until integration passes.
+
+## MONITOR_V6_LIVE_20261208_1712
+User reported no progress bar in active Forge job 7d9a4952-b351-426e-8e69-4549b15e4086. Live stdout metadata showed run_code/shell/write_file, 11 issued, 9 completed (7 OK, 2 errors), 2 pending; watchdog only 2 verified artifact checkpoints. V6 installed both root and local copies SHA e51bce179837b30ab716018911128008a056b7ae158316acbebc13a080c8d5a0, backup .pre-v6-e0f82df0c544, targeted20/20 PASS, live same job snapshot 81.8% observed calls finalized, global indeterminate because no task denominator. No restart/cancel/worker modifications. Monitor needs reopen to load V6. Do not invent functional percentage or treat tool activity as progress reset. MON-03 explicit denominator integration pending. User wants short responses.

@@ -1,6 +1,6 @@
-"""ACP live monitor V5. Read-only, active/queued work, differential terminal redraw."""
+"""ACP live monitor V6. Read-only, active/queued work, differential terminal redraw."""
 from __future__ import annotations
-import argparse, collections, contextlib, datetime as dt, io, json, math, os, re, shutil, sqlite3, statistics, sys, time, textwrap
+import argparse, collections, contextlib, datetime as dt, io, json, math, os, re, shutil, sqlite3, statistics, sys, time, textwrap, tempfile, stat
 from pathlib import Path
 ACTIVE={"RUNNING","QUEUED"}
 FINAL={"SUCCEEDED","FAILED","TIMED_OUT","INTERRUPTED","CANCELLED","BLOCKED"}
@@ -14,6 +14,105 @@ def bar(n,t,width=20):
     if not t:return "["+"?"*width+"]"
     a=max(0,min(width,round(width*n/t)))
     return "["+"#"*a+"-"*(width-a)+"]"
+def moving_bar(now,width=20):
+    """Indeterminate indicator; position is not a completion estimate."""
+    n=int(now)%max(1,2*(width-3))
+    n=min(n,2*(width-3)-n)
+    return "["+"-"*n+"==="+"-"*(width-3-n)+"]"
+
+class NativeActivity:
+    """Read only Forge event metadata from the current job's own temporary stream.
+    No tool arguments, text, outputs or environment values are displayed.
+    Tool completions are not semantic work units and cannot reset the watchdog.
+    """
+    MAX_IDS=8192
+    MAX_READ=2*1024*1024
+    MAX_LINE=2*1024*1024
+    def __init__(self,session):
+        self.session=session;self.calls={};self.offset=0;self.identity=None
+        self.last=None;self.last_tool=None;self.discard=False;self.partial=False
+        self.events=0;self.incomplete=False
+    def event(self,e):
+        if not isinstance(e,dict) or e.get("session_id")!=self.session:return
+        msg=e.get("message")
+        if not isinstance(msg,dict) or not isinstance(msg.get("content"),list):return
+        for item in msg["content"]:
+            if not isinstance(item,dict):continue
+            if e.get("type")=="assistant" and item.get("type")=="tool_use":
+                i=item.get("id");name=item.get("name")
+                if not isinstance(i,str) or not 1<=len(i)<=256 or not isinstance(name,str):continue
+                if i not in self.calls:
+                    if len(self.calls)>=self.MAX_IDS:self.incomplete=True;continue
+                    self.calls[i]=[name if re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}",name) else "tool",None]
+                    self.last_tool=self.calls[i][0];self.events+=1
+            elif e.get("type")=="user" and item.get("type")=="tool_result":
+                i=item.get("tool_use_id")
+                if not isinstance(i,str):continue
+                call=self.calls.get(i)
+                if call is None or call[1] is not None:continue
+                if item.get("tool_name",call[0])!=call[0]:continue
+                error=item.get("is_error")
+                if type(error) is not bool:continue
+                call[1]="error" if error else "ok";self.last_tool=call[0];self.events+=1
+    def consume(self,path):
+        before=path.lstat()
+        if not regular_stream(before):raise ValueError("unsafe stream file")
+        ident=(before.st_dev,before.st_ino)
+        if self.identity is not None and (self.identity!=ident or before.st_size<self.offset):
+            raise ValueError("stream changed")
+        self.identity=ident
+        old=self.events;used=0;self.partial=False
+        with open(path,"rb") as f:
+            opened=os.fstat(f.fileno())
+            if not regular_stream(opened) or (opened.st_dev,opened.st_ino)!=ident:raise ValueError("stream identity changed")
+            f.seek(self.offset)
+            while used<self.MAX_READ:
+                pos=f.tell();line=f.readline(self.MAX_LINE+1)
+                if not line:break
+                used+=len(line)
+                if self.discard or len(line)>self.MAX_LINE:
+                    self.discard=not line.endswith(b"\n");self.offset=f.tell();self.incomplete=True;continue
+                if not line.endswith(b"\n"):
+                    self.offset=pos;break
+                self.offset=f.tell()
+                try:e=json.loads(line)
+                except (ValueError,UnicodeError):self.incomplete=True;continue
+                self.event(e)
+        self.partial=self.offset<before.st_size
+        if self.events!=old:self.last=before.st_mtime
+    def summary(self):
+        total=len(self.calls);ok=sum(v[1]=="ok" for v in self.calls.values());errors=sum(v[1]=="error" for v in self.calls.values())
+        return dict(issued=total,ok=ok,errors=errors,pending=total-ok-errors,completed=ok+errors,
+                    last=self.last,last_tool=self.last_tool,events=self.events,partial=self.partial or self.incomplete)
+
+def regular_stream(s):
+    return stat.S_ISREG(s.st_mode) and s.st_nlink==1 and not getattr(s,"st_file_attributes",0)&1024
+
+def native_stream(j,proc,cache):
+    """Bind stream to verified process birth and current ACP job identity.
+    Only the fixed stdout filename under the local temp root is accepted.
+    Returns None rather than guessing on access denied or unsupported adapter.
+    """
+    if j["adapter"]!="forge" or not proc or not proc.get("strict") or not j.get("native_session"):return None,None
+    try:
+        import psutil
+        p=psutil.Process(proc["pid"])
+        if p.create_time()!=proc["born"] or not p.is_running():return None,None
+        env=p.environ()
+        if env.get("ACP_JOB_ID")!=j["id"]:return None,None
+        progress=Path(env.get("ACP_PROGRESS_FILE",""))
+        root=Path(tempfile.gettempdir()).resolve()
+        if not progress.is_absolute() or progress.name!="progress.json" or progress.parent.parent!=root or not re.fullmatch(r"acp-job-[A-Za-z0-9_]{1,40}",progress.parent.name):return None,None
+        for a in [*reversed(progress.parent.parents),progress.parent]:
+            st=a.lstat()
+            if not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode) or getattr(st,"st_file_attributes",0)&1024:return None,None
+        if p.create_time()!=proc["born"] or not p.is_running():return None,None
+        path=progress.parent/"stdout"
+        reader=cache if isinstance(cache,NativeActivity) and cache.session==j["native_session"] else NativeActivity(j["native_session"])
+        reader.consume(path)
+        return reader.summary(),reader
+    except Exception:return None,None
+
 def qtile(x,p):
     a=sorted(x);i=(len(a)-1)*p;k=int(i)
     return a[k]+(a[min(k+1,len(a)-1)]-a[k])*(i-k)
@@ -124,10 +223,15 @@ def snapshot(path,now,tracked=(),job_id=None,workspace=None,graph_id=None):
     with readonly(path) as d:
         tab=tables(d);wd="job_watchdog" in tab;life="acp_job_lifecycle" in tab;graphs={"acp_graph_nodes","acp_graph_edges","job_watchdog"}<=tab
         fields="j.id,j.workspace,j.adapter,j.status,j.created,j.finished,j.code"
+        jobcols={r[1] for r in d.execute("PRAGMA table_info(jobs)")}
+        sessioncols={r[1] for r in d.execute("PRAGMA table_info(sessions)")} if "sessions" in tab else set()
+        native="session" in jobcols and {"id","native_id"}<=sessioncols
+        fields+=",COALESCE(s.native_id,j.session) AS native_session" if native else ",NULL AS native_session"
         fields+=",w.pid,w.started,w.last_progress,w.steps,w.idle_seconds,w.state AS watchdog,w.observed" if wd else ",NULL AS pid,NULL AS started,NULL AS last_progress,NULL AS steps,NULL AS idle_seconds,NULL AS watchdog,NULL AS observed"
         fields+=",l.phase,l.attempts,l.not_before,l.pid AS life_pid,l.born,l.updated,l.metrics" if life else ",NULL AS phase,NULL AS attempts,NULL AS not_before,NULL AS life_pid,NULL AS born,NULL AS updated,NULL AS metrics"
         fields+=",n.graph_id,n.name AS node_name" if graphs else ",NULL AS graph_id,NULL AS node_name"
         joins=(" LEFT JOIN job_watchdog w ON w.job=j.id" if wd else "")+(" LEFT JOIN acp_job_lifecycle l ON l.job_id=j.id" if life else "")+(" LEFT JOIN acp_graph_nodes n ON n.job_id=j.id" if graphs else "")
+        if native:joins+=" LEFT JOIN sessions s ON s.id=j.session"
         active=[dict(r) for r in d.execute("SELECT "+fields+" FROM jobs j"+joins+" WHERE j.status IN ('RUNNING','QUEUED') ORDER BY CASE j.status WHEN 'RUNNING' THEN 0 ELSE 1 END,j.created,j.id")]
         selected=[j for j in active if (not job_id or j["id"]==job_id) and (not workspace or j["workspace"]==workspace) and (not graph_id or j["graph_id"]==graph_id)]
         metas=dict(d.execute("SELECT key,value FROM meta WHERE key IN ('heartbeat','watchdog_mode','adaptive_runtime','worker_identity','active_adapter','preferred_adapter')"))
@@ -212,7 +316,7 @@ def render(s,c,now,previous,details=False,job_id=None):
     rt=json.loads(meta.get("adaptive_runtime","{}"));policy=c.get("adaptive_scheduler",c.get("workers"))
     adaptive=isinstance(policy,dict);target=rt.get("target") if 0<=now-rt.get("observed",0)<15 else None
     running=sum(j["status"]=="RUNNING" for j in global_active);queued=len(global_active)-running
-    header=[f"ACP LIVE V5  |  {stamp(now)}  |  SOLO LECTURA  |  Ctrl+C cierra el monitor",
+    header=[f"ACP LIVE V6  |  {stamp(now)}  |  SOLO LECTURA  |  Ctrl+C cierra el monitor",
       f"Supervisor: {'ACTIVO' if alive else 'NO VERIFICADO'} | v{safe(ident.get('version','N/D'))} | PID {ident.get('pid','N/D')} | heartbeat {elapsed(now-hb if hb else None)}",
       f"Workers activos {running} | En espera {queued} | Maximo fijo: {policy.get('maximum') if adaptive and policy.get('maximum') is not None else 'NINGUNO' if adaptive else policy} | Objetivo: {target if target is not None else 'N/D'}",
       f"CLI activo: {safe(meta.get('active_adapter',c.get('default_adapter','N/D')))} | Preferido: {safe(meta.get('preferred_adapter',c.get('preferred_adapter','N/D')))} | Bloqueos: {len(s['blocked'])}"]
@@ -236,7 +340,8 @@ def render(s,c,now,previous,details=False,job_id=None):
     for j in jobs:
         k=j["id"];state=j["status"];old=previous.get(k,{});proc=sample(j) if state=="RUNNING" else None
         rate=activity(old.get("proc"),proc,now-old.get("time",now)) if proc else None
-        current[k]={"proc":proc,"time":now,"steps":j.get("steps"),"checkpoints":j["checkpoints"],"observed":j.get("observed"),"units":j["units"].get("completed")}
+        cli,reader=native_stream(j,proc,old.get("native_reader")) if state=="RUNNING" else (None,None)
+        current[k]={"proc":proc,"time":now,"steps":j.get("steps"),"checkpoints":j["checkpoints"],"observed":j.get("observed"),"units":j["units"].get("completed"),"native_reader":reader,"cli_events":cli["events"] if cli else None}
         duration=now-(j.get("started") or j["created"]);last=j.get("last_progress")
         title=f"{state}  {safe(j['workspace'])}/{safe(j['adapter'])}  |  {k}"
         if j.get("node_name"):title+=" | "+safe(j["node_name"],64)
@@ -261,6 +366,9 @@ def render(s,c,now,previous,details=False,job_id=None):
             change=j["checkpoints"]-old.get("checkpoints",j["checkpoints"])
             unit_delta=j["units"].get("completed",0)-old["units"] if j["units"] and old.get("units") is not None else None
             label="PROGRESO OBSERVADO" if delta and delta>0 or change>0 else "PROCESO NO VERIFICADO" if not proc else "ACTIVIDAD SO; progreso funcional desconocido" if rate and any(v is not None and v>0 for v in rate) else "SIN NUEVA EVIDENCIA / posible espera"
+            if cli and cli["last"] is not None and 0<=now-cli["last"]<=60:label="ACTIVIDAD CLI RECIENTE; avance global no medido"
+            if cli and cli["pending"]:label="LLAMADAS CLI PENDIENTES; posible ejecucion/espera"
+            if delta and delta>0 or change>0:label="PROGRESO OBSERVADO"
             if unit_delta is not None and unit_delta>0:label="AVANCE DECLARADO POR CARGA"
             if proc and proc.get("root_status") in ("stopped","tracing-stop"):label="PROCESO SUSPENDIDO POR SO"
             if not alive:label="SUPERVISOR NO VERIFICADO"
@@ -268,8 +376,8 @@ def render(s,c,now,previous,details=False,job_id=None):
             a.append(f"  Estado operativo: {label} | Watchdog: {safe(j.get('watchdog') or 'N/D')}")
             if j["diagnostic"]:
                 diag=j["diagnostic"];a.append(f"  Alerta no concluyente: {safe(diag['kind'])} x{diag['count']} | hace {elapsed(now-diag['observed'])}; no implica bloqueo")
-            a.append(f"  Evidencias: {j['checkpoints']} | Eventos CLI: {j['steps'] if j.get('steps') is not None else 'N/D'} | Delta: {'+'+str(delta) if delta is not None else 'N/D'} | Ultimo: {elapsed(now-last) if last else 'N/D'}")
-            a.append(f"  Inactividad registrada: {elapsed(idle) if j.get('idle_seconds') is not None else 'N/D'} / {elapsed(timeout)} {bar(idle,timeout)} | muestra {elapsed(wd_age)} {'vigente' if fresh else 'no vigente'}")
+            a.append(f"  Evidencias: {j['checkpoints']} | Pasos verificados: {j['steps'] if j.get('steps') is not None else 'N/D'} | Delta: {'+'+str(delta) if delta is not None else 'N/D'} | Ultimo: {elapsed(now-last) if last else 'N/D'}")
+            a.append(f"  Inactividad registrada: {elapsed(idle) if j.get('idle_seconds') is not None else 'N/D'} / {elapsed(timeout)} | muestra {elapsed(wd_age)} {'vigente' if fresh else 'no vigente'}")
             u=j["units"]
             ue=unit_eta(u,now) if u else None
             if u:
@@ -282,7 +390,14 @@ def render(s,c,now,previous,details=False,job_id=None):
                     a.append("  ETA por unidades: "+fmt_eta(ue,now)+f" | n={ue[3]} intervalos; ritmo reciente, no calibrado")
                 else:a.append("  ETA por unidades: N/D (muestras insuficientes o ritmo obsoleto)")
             elif j["graph_id"]:a.append("  Progreso funcional: ver unidades del grafo (nodo indivisible)")
-            else:a.append("  Progreso funcional: N/D (sin unidades registradas; eventos no son porcentaje)")
+            else:a.append(f"  Progreso global: {moving_bar(now)} N/D (total de tareas desconocido)")
+            if cli and cli["issued"]:
+                n=cli["issued"];done=cli["completed"]
+                a.append(f"  Llamadas CLI observadas: {bar(done,n)} {100*done/n:.1f}% finalizadas ({done}/{n})"+(" | muestra parcial" if cli["partial"] else ""))
+                a.append(f"  CLI: OK {cli['ok']} | errores {cli['errors']} | pendientes {cli['pending']} | ultima: {safe(cli['last_tool'] or 'N/D',32)}")
+                a.append(f"  Ultimo evento CLI: {elapsed(now-cli['last']) if cli['last'] else 'N/D'} | no es porcentaje global")
+            elif not u and not j["graph_id"]:
+                a.append("  Actividad CLI: N/D (sin telemetria nativa observable)")
             if not ue:
                 if j["eta"]:a.append("  ETA historico: "+fmt_eta(j["eta"],now)+f" | baja confianza n={j['eta'][3]}, {j['eta_basis']}")
                 else:a.append("  ETA: N/D (duracion comparable insuficiente)")
@@ -385,7 +500,7 @@ def main(argv=None):
                 width,height=shutil.get_terminal_size((120,32))
                 lines=viewport(head,cards,foot,height,args.page,now,args.page_seconds,width) if screen.enabled else head+[line for card in cards for line in [""]+card]+foot
             except (sqlite3.Error,OSError,ValueError,KeyError) as ex:
-                width,height=shutil.get_terminal_size((120,32));lines=["ACP LIVE V5 | Lectura temporalmente no disponible: "+type(ex).__name__+" "+safe(ex)]
+                width,height=shutil.get_terminal_size((120,32));lines=["ACP LIVE V6 | Lectura temporalmente no disponible: "+type(ex).__name__+" "+safe(ex)]
             screen.draw(lines,width,height);time.sleep(max(.05,args.interval-(time.monotonic()-t)))
 if __name__=="__main__":
     try:raise SystemExit(main())
