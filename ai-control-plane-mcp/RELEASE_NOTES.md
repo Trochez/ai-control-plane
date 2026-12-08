@@ -1,3 +1,21 @@
+# Windows Multi-CLI bridge 2.3.0-rc1 — 2026-12-05
+
+## Forge Full and local elevation update — 2026-12-08
+
+- Explicit Full mode for new/resumed Forge sessions; discovery migrates existing templates without changing native model selection.
+- Targeted Windows update with queue drain, backup and rollback; optional local administrator startup; separate authenticated local root launcher for Linux/WSL.
+- Bilingual installation and acceptance procedures. Windows candidate 28/28; native Forge mock and real provider new/resume and isolated file edits passed. Live deployment, reboot and elevated/root acceptance remain pending.
+- Modo Full explícito, actualización Windows con respaldo y elevación local opcional; launcher root local separado. Guías EN/ES; calificación de despliegue operativo y elevación todavía pendiente.
+
+
+**English:** Persistent operator-local CLI selection, hot switching when the queue is idle, Forge/Pax/Codex discovery and extensible native templates, CLI-native model settings, session isolation, audited fallback (retry only before process launch; subsequent jobs after a running turn fails). Existing WSL gateway and grants preserved. Native Windows and WSL 27/27 tests each; 4 PowerShell parsers passed. Installed rc3 gateway + bridge discovered 46 tools; real remote Forge job succeeded in 4.66 s; real resume failed due to HTTP 429/400 and triggered confirmed fallback to Pax; operator switched back to Forge with live worker. Startup stale-heartbeat fix installed and verified by file hash and syntax check, but full cold restart remains untested. Live provider stability and production certification remain open.
+
+**Español:** Selección local persistente del CLI, cambio en caliente con cola inactiva, detección de Forge/Pax/Codex y plantillas extensibles, modelos nativos, sesiones independientes y fallback auditado (reintento solo antes de arrancar el proceso; después de un fallo de ejecución se aplica a trabajos posteriores). Gateway WSL y permisos preservados. 27/27 pruebas en Windows y WSL, cuatro scripts PowerShell validados. Gateway rc3 instalado + bridge: 46 herramientas; trabajo Forge real exitoso en 4,66 s; reanudación fallida por HTTP 429/400 con fallback confirmado a Pax; retorno a Forge con worker vivo. Corrección de heartbeat instalada y validada por hash y sintaxis, sin prueba de reinicio completo en frío. Pendientes estabilidad del proveedor y certificación productiva.
+
+[English install](docs/INSTALL_EN.md) · [Instalación español](docs/INSTALL_ES.md) · [Bridge reference](cli-autonomy/README.md)
+
+---
+
 # Release v1.0.0 — 2026-11-09
 
 ## Included

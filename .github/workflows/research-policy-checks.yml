@@ -1,10 +1,10 @@
 name: Research policy checks
 on:
   push:
-    branches: [feat/workspace-research-policy-v2]
+    branches: [feat/workspace-research-policy-v2, feat/multi-cli-router-v23, main]
   pull_request:
     paths:
-      - "ai-control-plane-mcp/cli-autonomy/**"
+      - "ai-control-plane-mcp/**"
       - ".github/workflows/research-policy-checks.yml"
 permissions:
   contents: read
@@ -22,5 +22,38 @@ jobs:
       - name: Compile and test
         working-directory: ai-control-plane-mcp/cli-autonomy
         run: |
-          python -m py_compile bridge.py research_policy.py test_bridge.py test_research_policy.py
-          python -m unittest -v test_bridge test_research_policy
+          python -m py_compile bridge.py research_policy.py cli_registry.py test_bridge.py test_research_policy.py test_multicli.py
+          python -m unittest -v test_bridge test_research_policy test_multicli
+      - name: Parse local root launcher
+        working-directory: ai-control-plane-mcp/cli-autonomy
+        run: bash -n Start-ACP-Root.sh
+      - name: Gateway tests
+        working-directory: ai-control-plane-mcp
+        run: python -m unittest discover -s tests -v
+  windows-bridge:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile and test native Windows bridge
+        working-directory: ai-control-plane-mcp/cli-autonomy
+        run: |
+          python -m py_compile bridge.py research_policy.py cli_registry.py test_bridge.py test_research_policy.py test_multicli.py
+          python -m unittest -v test_bridge test_research_policy test_multicli
+      - name: Parse Windows PowerShell scripts
+        shell: powershell
+        working-directory: ai-control-plane-mcp/cli-autonomy
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('install.ps1','Update-ACP-Research.ps1','Update-ACP-22-OneShot.ps1','Start-ACP-OneShot.ps1','start-worker.ps1','start-tunnel.ps1','Update-ACP-MultiCLI-OneShot.ps1','Update-ACP-ForgeFull.ps1')) {
+              $tokens = $null
+              $errors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location).Path $name), [ref]$tokens, [ref]$errors)
+              if ($errors.Count -gt 0) { throw ($name + ': ' + ($errors -join '; ')) }
+              Write-Host "POWERSHELL_PARSE_PASS: $name"
+          }

@@ -14,6 +14,7 @@ import secrets
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -54,6 +55,11 @@ TOOL_DEFS = [
 ('read_file','Read UTF-8 text in an allowed root, with secret-file protection and size limits',{'root':STR,'path':STR},['root','path'],True,False),
 ('file_metadata','Metadata and SHA256 for a file in an allowed root',{'root':STR,'path':STR},['root','path'],True,False),
 ('search_text','Search for a literal text fragment across allowed files, bounded to limit and byte budget',{'root':STR,'query':STR,'path':STR,'limit':INTEGER},['root','query'],True,False),
+('research_wsl_log_tail','Read bounded redacted log tail under an existing WSL read-authorized root; use instead of run_command. No arbitrary command.',{'root':STR,'path':STR,'max_bytes':INTEGER},['root','path'],True,False),
+('research_wsl_checkpoint','Read checkpoint slot count and manifest existence under an existing WSL read-authorized root; no shell.',{'root':STR,'path':STR},['root','path'],True,False),
+('research_wsl_offline_run','Run a locally registered and qualified fixed offline Python profile under a scoped WSL grant. No caller commands, host mounts or network.',{'root':STR,'profile':STR},['root','profile'],False,False),
+('research_wsl_download','Download a public historical Binance ZIP with published SHA256 under an explicit scoped WSL grant. No credentials, redirects or extraction.',{'root':STR,'path':STR,'sha256':STR},['root','path','sha256'],False,False),
+('research_wsl_resources','Read WSL CPU, load and disk capacity for an existing authorized root; no shell.',{'root':STR},['root'],True,False),
 ('system_snapshot','Read OS/platform, CPU, memory and disk utilization metadata',{},[],True,False),
 ('process_list','List process metadata (never process environment or command-line secrets)',{'limit':INTEGER},[],True,False),
 ('git_status','Read Git status in an allowed repository',{'root':STR,'path':STR},['root'],True,False),
@@ -70,7 +76,7 @@ TOOL_DEFS = [
 ('audit_recent','Read recent security metadata from the audit journal',{'limit':INTEGER},[],True,False),
 ('write_file','Write one text file atomically (requires a time-limited local write grant and expected SHA)',{'root':STR,'path':STR,'content':STR,'expected_sha256':STR},['root','path','content','expected_sha256'],False,True),
 ('make_directory','Create a directory under an authorized root (local write grant required)',{'root':STR,'path':STR},['root','path'],False,False),
-('request_action','Create a pending action that an operator must approve in a LOCAL terminal',{'action':STR,'arguments':OBJ},['action','arguments'],False,False),
+('request_action','Create an exact action request. If APPROVED by existing local command trust, execute directly; otherwise require local approval. Prefer typed research tools.',{'action':STR,'arguments':OBJ},['action','arguments'],False,False),
 ('execute_action','Execute an EXACT, locally approved, single-use action; never approves anything itself',{'request_id':STR,'action':STR,'arguments':OBJ},['request_id','action','arguments'],False,True),
 ]
 
@@ -79,7 +85,7 @@ for name, description, props, required, readonly, destructive in TOOL_DEFS:
     TOOLS.append({'name':name,'title':name.replace('_',' ').title(),'description':description,
                   'inputSchema':schema(props,required),
                   'annotations':{'readOnlyHint':readonly,'destructiveHint':destructive,
-                                 'idempotentHint':readonly,'openWorldHint':name in ('service_get','execute_action','workspace_agent_status')}})
+                                 'idempotentHint':readonly,'openWorldHint':name in ('service_get','execute_action','workspace_agent_status','research_wsl_download')}})
 
 ACTIONS = ('run_command','ssh_command','start_plan','run_preflight','cancel_job','delete_file','docker_action','workspace_agent_trigger')
 
@@ -115,10 +121,11 @@ class Gateway:
             raise
 
     def server_info(self):
-        return {'name':'ai-control-plane-mcp','version':'1.0.0','protocols':['2025-11-25','2025-06-18'],
+        return {'name':'ai-control-plane-mcp','version':'1.1.0-rc2','protocols':['2025-11-25','2025-06-18'],
                 'instance':self.instance,'uptime_seconds':int(time.time()-self.started),
                 'roots':list(self.cfg.roots),'tools':len(TOOLS),'actions_requiring_local_approval':ACTIONS,
-                'security':'loopback-only HTTP; local approval; secret-file denies; path allowlists',
+                'security':'loopback-only HTTP; local approval by default; opt-in command trust is NOT isolated',
+                'command_trust':self.store.command_trust_status({k:str(v) for k,v in self.cfg.roots.items()}) if os.getuid()!=0 else {},
                 'ai_loop_configured':bool(self.cfg.ai_loop_start), 'ssh_hosts':list(self.cfg.ssh_hosts), 'workspace_agents':list(self.cfg.workspace_agents)}
 
     def list_roots(self):
@@ -184,6 +191,84 @@ class Gateway:
             self.policy.path(root,str(path.relative_to(self.cfg.roots[root])))
             return True
         except (ValueError,Denied):return False
+
+    def _research_fd(self, root, relative, directory=False):
+        # Linux directory-descriptor traversal: never follow links, including during races.
+        self.policy.path(root,relative)
+        if not isinstance(relative,str) or chr(92) in relative or chr(0) in relative:
+            raise Denied("Invalid relative path")
+        parts=Path(relative).parts
+        if any(p in ('..','.') or ':' in p for p in parts):
+            raise Denied("Invalid path component")
+        if not parts and not directory: raise Denied("File required")
+        fd=os.open(self.cfg.roots[root],os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            for i,part in enumerate(parts):
+                self.policy.check_name(part)
+                flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+                if i<len(parts)-1 or directory: flags|=os.O_DIRECTORY
+                child=os.open(part,flags,dir_fd=fd)
+                os.close(fd);fd=child
+            st=os.fstat(fd)
+            if directory and not stat.S_ISDIR(st.st_mode): raise Denied("Directory required")
+            if not directory and (not stat.S_ISREG(st.st_mode) or st.st_nlink!=1): raise Denied("Regular unlinked file required")
+            return fd
+        except BaseException:
+            os.close(fd);raise
+
+    def research_wsl_log_tail(self,root:str,path:str,max_bytes:int=12000):
+        if type(max_bytes) is not int or not 1<=max_bytes<=65536: raise ValueError("Invalid byte limit")
+        if Path(path).suffix.lower() not in ('.log','.txt','.out','.err'): raise Denied("Log extension required")
+        fd=self._research_fd(root,path)
+        with os.fdopen(fd,'rb') as f:
+            size=os.fstat(f.fileno()).st_size
+            f.seek(max(0,size-max_bytes))
+            data=f.read(max_bytes)
+        return {'root':root,'path':path,'size':size,'tail':size_limited(data,max_bytes),'truncated':size>max_bytes}
+
+    def research_wsl_checkpoint(self,root:str,path:str):
+        try: fd=self._research_fd(root,path,True)
+        except FileNotFoundError: return {'exists':False}
+        count=0; truncated=False
+        try:
+            try:
+                slots=os.open('slots',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            except FileNotFoundError: slots=None
+            if slots is not None:
+                try:
+                    with os.scandir(slots) as entries:
+                        for i,e in enumerate(entries):
+                            if i>=10000: truncated=True;break
+                            if e.name.endswith('.json') and e.is_file(follow_symlinks=False) and e.stat(follow_symlinks=False).st_nlink==1:
+                                try: self.policy.check_name(e.name)
+                                except Denied: continue
+                                count+=1
+                finally: os.close(slots)
+            try:
+                st=os.stat('manifest.json',dir_fd=fd,follow_symlinks=False)
+                manifest=stat.S_ISREG(st.st_mode) and st.st_nlink==1
+            except FileNotFoundError: manifest=False
+            return {'root':root,'path':path,'exists':True,'slots':count,'truncated':truncated,'manifest_exists':manifest}
+        finally: os.close(fd)
+
+    def research_wsl_offline_run(self,root:str,profile:str):
+        from .research_exec import run
+        result=run(self.cfg,self.store,root,profile)
+        result['stdout']=size_limited(result['stdout'].encode('utf-8'),self.cfg.max_tool_output)
+        result['stderr']=size_limited(result['stderr'].encode('utf-8'),self.cfg.max_tool_output)
+        return result
+
+    def research_wsl_download(self,root:str,path:str,sha256:str):
+        from .research_download import download
+        return download(self.cfg,self.store,root,path,sha256)
+
+    def research_wsl_resources(self,root:str):
+        fd=self._research_fd(root,'.',True)
+        try:
+            disk=os.fstatvfs(fd)
+            return {'root':root,'scope':'WSL gateway host','logical_cpus':os.cpu_count(),
+                    'load':list(os.getloadavg()),'disk':{'total':disk.f_blocks*disk.f_frsize,'free':disk.f_bavail*disk.f_frsize,'used':(disk.f_blocks-disk.f_bfree)*disk.f_frsize}}
+        finally: os.close(fd)
 
     def system_snapshot(self):
         disk=shutil.disk_usage(Path.home())
@@ -416,11 +501,13 @@ class Gateway:
 
     def request_action(self,action:str,arguments:dict):
         self._validated(action,arguments)
-        return self.store.request(action,arguments)
+        path=str(self.cfg.roots[arguments['root']]) if action=='run_command' and os.getuid()!=0 else None
+        return self.store.request(action,arguments,trusted_root_path=path)
 
     def execute_action(self,request_id:str,action:str,arguments:dict):
         self._validated(action,arguments)
-        self.store.consume(request_id,action,arguments)
+        path=str(self.cfg.roots[arguments['root']]) if action=='run_command' and os.getuid()!=0 else None
+        self.store.consume(request_id,action,arguments,trusted_root_path=path)
         if action=='run_command':
             return self._subprocess(arguments['argv'],self.policy.path(arguments['root'],arguments['cwd']),arguments.get('timeout'))
         if action=='ssh_command':

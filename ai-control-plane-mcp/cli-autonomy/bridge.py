@@ -3,13 +3,14 @@ import argparse, concurrent.futures, contextlib, hashlib, json, os, re, sqlite3,
 from pathlib import Path
 import research_policy
 
-VERSION = "2.1.0-rc1"
+VERSION = "2.3.0-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, idem TEXT UNIQUE NOT NULL, digest TEXT NOT NULL, session TEXT NOT NULL, workspace TEXT NOT NULL, adapter TEXT NOT NULL, prompt TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, finished REAL, code INTEGER, answer TEXT, error TEXT);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS recovery(job TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS adapter_events(id INTEGER PRIMARY KEY, ts REAL NOT NULL, old TEXT, new TEXT, reason TEXT NOT NULL, job TEXT);
 """
 def uid(): return str(uuid.uuid4())
 def js(x): return json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -34,6 +35,7 @@ def load(path):
     if c["default_adapter"] not in c["adapters"]: raise ValueError("Unknown default adapter")
     for name,a in c["adapters"].items():
         if a["session_mode"] not in ("assigned","jsonl","none"): raise ValueError("Invalid session mode")
+        if a.get("result_format") not in (None,"forge-json") or (a.get("result_format")=="forge-json" and a["session_mode"]!="assigned"): raise ValueError("Invalid result format")
         for field in ("start","resume"):
             if field not in a:
                 if field=="start" or a["session_mode"]!="none": raise ValueError("Missing command template")
@@ -63,6 +65,43 @@ class Queue:
             if write: d.rollback()
             raise
         finally: d.close()
+    def active(self,d):
+        r=d.execute("SELECT value FROM meta WHERE key='active_adapter'").fetchone()
+        return r[0] if r and r[0] in self.c["adapters"] else self.c["default_adapter"]
+    def available(self,name):
+        a=self.c["adapters"].get(name)
+        return bool(a and Path(a["start"][0]).is_file() and (a["session_mode"]=="none" or Path(a["resume"][0]).is_file()))
+    def alternative(self,old,excluded=()):
+        return next((n for n in self.c["adapters"] if n!=old and n not in excluded and self.available(n)),None)
+    def change(self,d,new,reason,job=None):
+        old=self.active(d)
+        if old!=new:
+            d.execute("INSERT OR REPLACE INTO meta VALUES('active_adapter',?)",(new,))
+            d.execute("INSERT INTO adapter_events(ts,old,new,reason,job) VALUES(?,?,?,?,?)",(time.time(),old,new,reason,job))
+    def select(self,name):
+        if not self.available(name): raise ValueError("Adapter unavailable or not registered")
+        with self.db(True) as d:
+            if d.execute("SELECT count(*) FROM jobs WHERE status IN ('QUEUED','RUNNING')").fetchone()[0]: raise ValueError("Drain queued and running jobs before selecting CLI")
+            self.change(d,name,"local selection")
+        return self.info()
+    def launch_fallback(self,j,excluded):
+        if j.get("native_id"): return None
+        with self.db(True) as d:
+            old=j["adapter"]; new=self.alternative(old,excluded)
+            if not new: return None
+            row=d.execute("SELECT status,adapter FROM jobs WHERE id=?",(j["id"],)).fetchone()
+            if not row or row["status"]!="RUNNING" or row["adapter"]!=old: return None
+            d.execute("UPDATE jobs SET adapter=? WHERE id=?",(new,j["id"]))
+            d.execute("UPDATE sessions SET adapter=? WHERE id=? AND native_id IS NULL",(new,j["session"]))
+            if self.active(d)==old: self.change(d,new,"pre-launch failure; no process started",j["id"])
+            else: d.execute("INSERT INTO adapter_events(ts,old,new,reason,job) VALUES(?,?,?,?,?)",(time.time(),old,new,"pre-launch fallback",j["id"]))
+            return dict(j,adapter=new)
+    def future_fallback(self,j):
+        with self.db(True) as d:
+            old=j["adapter"]
+            if self.active(d)==old:
+                new=self.alternative(old)
+                if new: self.change(d,new,"failed turn; future jobs only, no replay",j["id"])
     def submit(self,workspace,prompt,idempotency_key,session_id=None,adapter=None):
         if workspace not in self.c["workspaces"]: raise ValueError("Workspace not authorized")
         if not isinstance(prompt,str) or not 1<=len(prompt)<=7000 or "\x00" in prompt or prompt.startswith("-"): raise ValueError("Invalid prompt")
@@ -70,13 +109,23 @@ class Queue:
         if session_id is not None and not isinstance(session_id,str): raise ValueError("Invalid session")
         with self.db(True) as d:
             session=d.execute("SELECT * FROM sessions WHERE id=?",(session_id,)).fetchone() if session_id else None
-            adapter=adapter or (session["adapter"] if session else self.c["default_adapter"])
-            if adapter not in self.c["adapters"]: raise ValueError("Adapter not authorized")
-            digest=hashlib.sha256(js([workspace,prompt,session_id,adapter]).encode()).hexdigest()
+            requested=adapter
+            digest="v23:"+hashlib.sha256(js([workspace,prompt,session_id,requested]).encode()).hexdigest()
             old=d.execute("SELECT * FROM jobs WHERE idem=?",(idempotency_key,)).fetchone()
             if old:
-                if old["digest"]!=digest: raise ValueError("Idempotency conflict")
+                legacy=hashlib.sha256(js([workspace,prompt,session_id,requested or old["adapter"]]).encode()).hexdigest()
+                if old["digest"] not in (digest,legacy): raise ValueError("Idempotency conflict")
                 return self.public(old)
+            active=self.active(d)
+            if requested and requested!=active: raise ValueError("CLI not selected locally")
+            if session_id and (not session or session["adapter"]!=active): raise ValueError("Session belongs to another CLI; select it locally or start a new session")
+            adapter=active
+            if not session_id and not self.available(adapter):
+                new=self.alternative(adapter)
+                if not new: raise ValueError("No available CLI")
+                self.change(d,new,"selected executable unavailable")
+                adapter=new
+            if not self.available(adapter): raise ValueError("Selected CLI unavailable")
             if d.execute("SELECT count(*) FROM jobs WHERE status IN ('QUEUED','RUNNING')").fetchone()[0]>=100: raise ValueError("Queue full")
             if session_id:
                 if not session or session["workspace"]!=workspace or session["adapter"]!=adapter or not session["native_id"]: raise ValueError("Session not ready or mismatched")
@@ -107,8 +156,10 @@ class Queue:
         with self.db() as d:
             h=d.execute("SELECT value FROM meta WHERE key='heartbeat'").fetchone()
             blocked=[r[0] for r in d.execute("SELECT DISTINCT workspace FROM jobs WHERE status IN ('INTERRUPTED','TIMED_OUT') AND id NOT IN (SELECT job FROM recovery)")]
-        age=time.time()-float(h[0]) if h else None
-        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":self.c["default_adapter"],"worker_alive":age is not None and 0<=age<15,"blocked_workspaces":blocked,"workers":self.c["workers"],"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
+            age=time.time()-float(h[0]) if h else None
+            active=self.active(d)
+            events=[dict(r) for r in d.execute("SELECT ts,old,new,reason,job FROM adapter_events ORDER BY id DESC LIMIT 10")]
+        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":active,"configured_default":self.c["default_adapter"],"available_adapters":[n for n in self.c["adapters"] if self.available(n)],"adapter_events":events,"fallback_policy":"pre-launch retry; after launch future jobs only","worker_alive":age is not None and 0<=age<15,"blocked_workspaces":blocked,"workers":self.c["workers"],"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
     def heartbeat(self):
         with self.db(True) as d: d.execute("INSERT OR REPLACE INTO meta VALUES('heartbeat',?)",(str(time.time()),))
     def recover(self):
@@ -144,14 +195,30 @@ def parse_jsonl(f,expected=None):
         if e.get("type")=="turn.completed": done=True
     if not done or not isinstance(native,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",native) or (expected and native!=expected): raise ValueError("Missing or mismatched Codex thread evidence")
     return native,answer
+def parse_forge(f,expected):
+    f.seek(0); r=json.load(f)
+    if not isinstance(r,dict) or r.get("type")!="result" or r.get("is_error") is not False or r.get("session_id")!=expected or r.get("end_reason")!="final_answer" or not isinstance(r.get("result"),str):
+        raise ValueError("Forge result failed session or completion validation")
+    return expected,r["result"]
 def tail(f):
     f.seek(0,2); n=f.tell(); f.seek(max(0,n-16000)); return f.read().decode("utf-8","replace")
 def run_job(q,j):
     c=q.c; a=c["adapters"][j["adapter"]]; p=None; code=None; state="FAILED"; native=None; answer=""; error=""
     env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
+    env.update(PYTHONUTF8="1",PYTHONIOENCODING="utf-8")
     with tempfile.TemporaryFile() as out,tempfile.TemporaryFile() as err:
         try:
-            p=subprocess.Popen(render(a,j),cwd=c["workspaces"][j["workspace"]],env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,shell=False,start_new_session=os.name!="nt")
+            attempted=set()
+            while True:
+                attempted.add(j["adapter"])
+                a=c["adapters"][j["adapter"]]
+                try:
+                    p=subprocess.Popen(render(a,j),cwd=c["workspaces"][j["workspace"]],env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,shell=False,start_new_session=os.name!="nt")
+                    break
+                except OSError:
+                    replacement=q.launch_fallback(j,attempted)
+                    if not replacement: raise
+                    j=replacement
             try: code=p.wait(timeout=c["timeout_seconds"])
             except subprocess.TimeoutExpired:
                 state="TIMED_OUT"
@@ -163,7 +230,8 @@ def run_job(q,j):
                 if p.poll() is None: p.kill()
                 code=p.wait(timeout=15)
             if state!="TIMED_OUT" and code==0:
-                if a["session_mode"]=="jsonl": native,answer=parse_jsonl(out,j.get("native_id"))
+                if a.get("result_format")=="forge-json": native,answer=parse_forge(out,j.get("native_id") or j["session"])
+                elif a["session_mode"]=="jsonl": native,answer=parse_jsonl(out,j.get("native_id"))
                 else:
                     answer=tail(out)
                     if a["session_mode"]=="assigned": native=j.get("native_id") or j["session"]
@@ -175,6 +243,7 @@ def run_job(q,j):
                 state="INTERRUPTED"
                 try: p.kill(); p.wait(timeout=10)
                 except Exception: pass
+        if state!="SUCCEEDED": q.future_fallback(j)
         q.finish(j,state,code,answer,tail(err)+"\n"+error,native)
 
 @contextlib.contextmanager
@@ -221,7 +290,11 @@ spec("research_grants","Read locally activated workspace research grants",{}),
 spec("research_read","Read an allowed small research file",{"workspace":S,"path":S},("workspace","path")),
 spec("research_write","Optimistic-SHA workspace file update, requires local persistent grant",{"workspace":S,"path":S,"content":S,"expected_sha256":S},("workspace","path","content","expected_sha256"),False),
 spec("research_binance_spec","Validate a static Binance Data Vision archive URL; does NOT download",{"workspace":S,"url":S},("workspace","url")),
-spec("research_process_self","Display only bridge process identity after local grant",{"workspace":S},("workspace",))]
+spec("research_process_self","Display only bridge process identity after local grant",{"workspace":S},("workspace",)),
+spec("research_log_tail","Read bounded redacted log tail in granted Windows workspace. Prefer over legacy run_command; never use shell for log reads.",{"workspace":S,"path":S,"max_bytes":{"type":"integer"}},("workspace","path")),
+spec("research_checkpoint_status","Inspect checkpoint directory, slots count and manifest existence in granted workspace without commands.",{"workspace":S,"directory":S},("workspace","directory")),
+spec("research_monitor","Read bridge-host CPU and workspace disk capacity with process-own grant; not remote WSL metrics.",{"workspace":S},("workspace",)),
+spec("research_capabilities","Discover actual grants and supported research operations. Prefer typed tools; do not request legacy approval as automatic fallback.",{})]
 class Legacy:
     def __init__(self,argv):
         env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
@@ -252,7 +325,11 @@ def dispatch(q,legacy,r):
               "research_read":lambda workspace,path:research_policy.read(q.c,workspace,path),
               "research_write":lambda workspace,path,content,expected_sha256:research_policy.write(q.c,workspace,path,content,expected_sha256),
               "research_binance_spec":lambda workspace,url:research_policy.binance_spec(q.c,workspace,url),
-              "research_process_self":lambda workspace:{"pid":os.getpid(),"grant":bool(research_policy.check(q.c,workspace,"process-own"))}}
+              "research_process_self":lambda workspace:{"pid":os.getpid(),"grant":bool(research_policy.check(q.c,workspace,"process-own"))},
+              "research_log_tail":lambda workspace,path,max_bytes=12000:research_policy.log_tail(q.c,workspace,path,max_bytes),
+              "research_checkpoint_status":lambda workspace,directory:research_policy.checkpoint_status(q.c,workspace,directory),
+              "research_monitor":lambda workspace:research_policy.resource_snapshot(q.c,workspace),
+              "research_capabilities":lambda:{"grants":research_policy.grants(q.c),"prefer":["research_log_tail","research_checkpoint_status","research_monitor","research_wsl_log_tail","research_wsl_checkpoint","research_wsl_resources","research_read","research_write","list_files","read_file","system_snapshot","job_status","job_log"],"optional_wsl":["research_wsl_offline_run","research_wsl_download"],"requirements":"WSL tools require current gateway, local scoped grants and locally qualified fixed offline profiles","unsupported":["arbitrary_python","durable_long_running_training"],"artifact_export":"bounded opaque file, private gateway state","legacy_fallback":"explicit local approval only; never auto-fallback"}}
     if m=="tools/call" and name in handlers:
         try:
             data=handlers[name](**params.get("arguments",{})); result={"content":[{"type":"text","text":js(data)}]}
@@ -270,9 +347,12 @@ def serve(c):
             if res is not None: print(js(res),flush=True)
     finally: legacy.close()
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--config",required=True); p.add_argument("mode",choices=["serve","worker","once","doctor","ack-recovery","grant-research","revoke-research"]); p.add_argument("--workspace"); p.add_argument("--operations",nargs="+"); p.add_argument("--hours",type=int,default=24); a=p.parse_args(); c=load(a.config)
+    p=argparse.ArgumentParser(); p.add_argument("--config",required=True); p.add_argument("mode",choices=["serve","worker","once","doctor","ack-recovery","grant-research","revoke-research","select-cli"]); p.add_argument("--adapter"); p.add_argument("--workspace"); p.add_argument("--operations",nargs="+"); p.add_argument("--hours",type=int,default=24); a=p.parse_args(); c=load(a.config)
     if a.mode=="serve": serve(c)
     elif a.mode=="doctor": print(js(Queue(c).info()))
+    elif a.mode=="select-cli":
+        if not sys.stdin.isatty() or not a.adapter: raise PermissionError("Local interactive terminal and --adapter required")
+        print(js(Queue(c).select(a.adapter)))
     elif a.mode in ("grant-research","revoke-research"):
         if not sys.stdin.isatty() or not a.workspace: raise PermissionError("Interactive local terminal required")
         if a.mode=="grant-research":

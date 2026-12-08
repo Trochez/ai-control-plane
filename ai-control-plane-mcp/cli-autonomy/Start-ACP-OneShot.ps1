@@ -3,7 +3,15 @@
 param(
     [ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$Workspace = 'test',
     [ValidateRange(0,65535)][int]$ProviderPort = 0,
-    [ValidateRange(15,180)][int]$StartupTimeoutSeconds = 45
+    [ValidateRange(15,180)][int]$StartupTimeoutSeconds = 45,
+    [string]$TempDir = '',
+    [ValidateSet(0,39,42,44,46)][int]$ExpectedTools = 0,
+    [string]$CLI = '',
+    [switch]$ChooseCLI,
+    [switch]$SelectOnly,
+    [string]$ForgePath = '',
+    [switch]$RequireResearchGrant,
+    [switch]$Elevated
 )
 $ErrorActionPreference = 'Stop'
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
@@ -12,6 +20,7 @@ $Cfg = Join-Path $Base 'config.json'
 $Profile = Join-Path $env:APPDATA 'tunnel-client\pax-nvidia.yaml'
 $Worker = Join-Path $Base 'start-worker.ps1'
 $Tunnel = Join-Path $Base 'start-tunnel.ps1'
+$Probe = Join-Path $Base 'probe.py'
 
 function Get-Doctor {
     $lines = @(& $Python $Bridge --config $Cfg doctor)
@@ -23,7 +32,7 @@ function Get-Doctor {
 function Get-WorkerProcesses {
     Get-CimInstance Win32_Process | Where-Object {
         $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -and
-        $_.CommandLine.IndexOf($Bridge, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+        ([string]$_.CommandLine).Replace('/','\').IndexOf($Bridge, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
         $_.CommandLine -match '\bworker\b'
     }
 }
@@ -35,13 +44,66 @@ function Get-Tunnels {
     Get-Process -Name tunnel-client -ErrorAction SilentlyContinue
 }
 try {
-    foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel)) {
+    if ($Elevated) {
+        if ([Console]::IsInputRedirected) {throw 'Elevated startup must be initiated from a local interactive administrator terminal.'}
+        $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+        $principal=New-Object Security.Principal.WindowsPrincipal($identity)
+        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'Open PowerShell as Administrator and rerun with -Elevated.'}
+        if (@(Get-WorkerProcesses).Count -gt 0 -or @(Get-Tunnels).Count -gt 0) {throw 'Elevated startup requires stopped ACP worker and tunnel; drain jobs first.'}
+        Write-Warning 'Administrator worker and Forge inherit elevated OS privileges. Use only with trusted jobs and workspaces.'
+        Write-Host 'ELEVATED_LAUNCHER_TOKEN=PASS'
+    }
+    foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe)) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing: $f" }
     }
     $Python = (Get-Command python.exe -ErrorAction Stop).Source
     $null = Get-Command tunnel-client.exe -ErrorAction Stop
+    # Register new executables only when the worker and gateway are stopped.
+    $bridgeProcesses=@(Get-CimInstance Win32_Process | Where-Object {
+        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -and
+        ([string]$_.CommandLine).Replace('/','\').IndexOf($Bridge,[StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+        $_.CommandLine -match '\b(worker|serve)\b'
+    })
+    if ($bridgeProcesses.Count -eq 0 -and @(Get-Tunnels).Count -eq 0) {
+        $regArgs=@((Join-Path $Base 'cli_registry.py'),'--config',$Cfg)
+        if ($ForgePath) {$regArgs+=@('--forge-path',$ForgePath)}
+        & $Python @regArgs
+        if ($LASTEXITCODE -ne 0) {throw 'CLI discovery failed'}
+    } elseif ($ForgePath) {throw 'Drain and stop ACP before registering a new executable path'}
+    $selection=Get-Doctor
+    if ($ChooseCLI) {
+        $choices=@($selection.available_adapters)
+        for ($i=0;$i -lt $choices.Count;$i++) {Write-Host ('[{0}] {1}' -f ($i+1),$choices[$i])}
+        Write-Host "Current CLI: $($selection.default_adapter)"
+        $answer=Read-Host 'Choose number (Enter keeps current)'
+        if ($answer) {
+            $n=0
+            if (![int]::TryParse($answer,[ref]$n) -or $n -lt 1 -or $n -gt $choices.Count) {throw 'Invalid CLI choice'}
+            $CLI=$choices[$n-1]
+        }
+    }
+    if ($CLI -and $selection.available_adapters -notcontains $CLI) {throw "Requested CLI unavailable: $CLI"}
+    if ($CLI -and $CLI -ne $selection.default_adapter) {
+        & $Python $Bridge --config $Cfg select-cli --adapter $CLI
+        if ($LASTEXITCODE -ne 0) {throw 'CLI selection failed'}
+        $selection=Get-Doctor
+    }
+    if (@($selection.available_adapters).Count -eq 0) {throw 'No registered executable available'}
+    Write-Host "ACTIVE_CLI=$($selection.default_adapter)"
+    if ($SelectOnly) {Write-Host 'CLI_SELECTION=PASS';return}
+
     $config = Get-Content -LiteralPath $Cfg -Raw | ConvertFrom-Json -ErrorAction Stop
     if (-not $config.enabled) { throw 'Local autonomous agents are not enabled.' }
+    if ($config.adapters.PSObject.Properties['forge']) {
+        foreach ($kind in @('start','resume')) {
+            $argv=@($config.adapters.forge.$kind)
+            $idx=[array]::IndexOf($argv,'--mode')
+            if ($idx -lt 0 -or $idx+1 -ge $argv.Count -or $argv[$idx+1] -ne 'bypass' -or @($argv|Where-Object {$_ -eq '--mode'}).Count -ne 1) {
+                throw "Forge $kind is not configured for Full. Drain and stop ACP, then run the Forge Full upgrade."
+            }
+        }
+        Write-Host 'FORGE_PERMISSION_MODE=Full (start/resume templates)'
+    }
     foreach ($entry in $config.workspaces.PSObject.Properties) {
         if (-not ($entry.Value -is [string]) -or -not [IO.Path]::IsPathRooted($entry.Value) -or
             -not (Test-Path -LiteralPath $entry.Value -PathType Container)) {
@@ -49,16 +111,22 @@ try {
         }
     }
     if (-not $config.workspaces.PSObject.Properties[$Workspace]) { throw "Workspace not registered: $Workspace" }
+    if ($TempDir) {
+        New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
+        $env:TEMP=$TempDir; $env:TMP=$TempDir
+    }
     $env:PYTHONUTF8 = '1'
     $env:PYTHONIOENCODING = 'utf-8'
     & $Python -c "import sys,locale; assert sys.version_info >= (3,11); assert sys.flags.utf8_mode == 1; assert sys.stdout.encoding.lower() == 'utf-8'; print('UTF8=PASS',chr(0x2705))"
     if ($LASTEXITCODE -ne 0) { throw 'Python UTF-8 check failed.' }
-    $adapter = $config.adapters.PSObject.Properties[$config.default_adapter].Value
-    if (-not $adapter -or -not $adapter.start -or -not (Test-Path -LiteralPath $adapter.start[0] -PathType Leaf)) { throw 'Default adapter executable missing.' }
-    if ($config.default_adapter -eq 'pax') {
-        & $adapter.start[0] --version
-        if ($LASTEXITCODE -ne 0) { throw 'Pax executable failed.' }
+    $discovery = @(& $Python $Probe $Cfg)
+    $discovery | Write-Output
+    $probeExit = $LASTEXITCODE
+    $expectedLine = 'MCP_DISCOVERY_PASS: ' + $ExpectedTools
+    if ($probeExit -ne 0 -or ($ExpectedTools -gt 0 -and $discovery -notcontains $expectedLine)) {
+        throw "MCP discovery failed: expected $ExpectedTools tools"
     }
+    if ($selection.available_adapters -notcontains $selection.default_adapter) {Write-Warning 'Active CLI unavailable; new tasks will route to an available fallback.'}
     if ($ProviderPort -gt 0) {
         if (-not (Test-NetConnection localhost -Port $ProviderPort -InformationLevel Quiet -WarningAction SilentlyContinue)) {
             throw "Provider TCP unavailable: $ProviderPort. Start the configured provider."
@@ -75,17 +143,26 @@ try {
     if ($doctor.workspaces -notcontains $Workspace -or $doctor.blocked_workspaces -contains $Workspace) {
         throw 'Workspace missing or blocked; inspect recovery state.'
     }
-    if ($doctor.worker_alive -eq $true) {
-        Write-Host 'WORKER=ALREADY_ACTIVE (existing environment not verified)'
-    } elseif (@(Get-WorkerProcesses).Count -gt 0) {
+    $grant = $doctor.research_grants.PSObject.Properties[$Workspace]
+    $grantActive = $grant -and $grant.Value.active -eq $true
+    if ($RequireResearchGrant -and -not $grantActive) { throw "Local research grant inactive for $Workspace" }
+    if ($grantActive) { Write-Host 'RESEARCH_GRANT=ACTIVE' } else { Write-Host 'RESEARCH_GRANT=INACTIVE (not automatically authorized)' }
+    $workerCount=@(Get-WorkerProcesses).Count
+    if ($workerCount -gt 1) {throw 'Multiple ACP worker processes; inspect locally'}
+    if ($workerCount -eq 1 -and $doctor.worker_alive -eq $true) {
+        Write-Host 'WORKER=ALREADY_ACTIVE (process and heartbeat verified)'
+    } elseif ($workerCount -eq 1) {
         throw 'Worker process exists but heartbeat is unhealthy; inspect it, do not duplicate.'
     } else {
+        if ($doctor.worker_alive -eq $true) {Write-Host 'WORKER_STALE_HEARTBEAT=IGNORED'}
         # Do not give the new worker the tunnel credential.
         Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
         try { Start-Console $Worker } finally { $env:CONTROL_PLANE_API_KEY = $key }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
-        do { Start-Sleep -Seconds 1; $doctor = Get-Doctor } until ($doctor.worker_alive -eq $true -or (Get-Date) -ge $deadline)
-        if ($doctor.worker_alive -ne $true) { throw 'Worker heartbeat missing; inspect its terminal.' }
+        # Wait beyond the 15s heartbeat TTL so the previous worker cannot satisfy startup.
+        $freshAfter=(Get-Date).AddSeconds(16)
+        do { Start-Sleep -Seconds 1; $doctor = Get-Doctor } until (((Get-Date) -ge $freshAfter -and $doctor.worker_alive -eq $true -and @(Get-WorkerProcesses).Count -eq 1) -or (Get-Date) -ge $deadline)
+        if ((Get-Date) -lt $freshAfter -or $doctor.worker_alive -ne $true -or @(Get-WorkerProcesses).Count -ne 1) { throw 'Fresh worker heartbeat or process missing; inspect its terminal.' }
         Write-Host 'WORKER=PASS'
     }
     $env:CONTROL_PLANE_API_KEY = $key
@@ -102,9 +179,10 @@ try {
         Write-Host 'TUNNEL_PROCESS=PASS (not a remote handshake)'
     }
     $doctor = Get-Doctor
-    if ($doctor.worker_alive -ne $true -or $doctor.blocked_workspaces -contains $Workspace) { throw 'Final worker check failed.' }
+    if ($doctor.worker_alive -ne $true -or @(Get-WorkerProcesses).Count -ne 1 -or $doctor.blocked_workspaces -contains $Workspace) { throw 'Final worker check failed.' }
     $doctor | ConvertTo-Json -Compress -Depth 6
     Write-Host 'LOCAL_READY=PASS'
+    Write-Host 'WSL_SANDBOX_ACCEPTANCE=NOT_TESTED_BY_LAUNCHER'
     Write-Host 'REMOTE_ACCEPTANCE=PENDING: call server_info, agent_info, list_roots, agent_list_jobs and perform a read-only fresh-session test.'
 } catch {
     Write-Host "LOCAL_READY=NO_GO: $($_.Exception.Message)" -ForegroundColor Red

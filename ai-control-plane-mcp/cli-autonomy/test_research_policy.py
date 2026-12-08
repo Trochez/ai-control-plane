@@ -1,6 +1,6 @@
 import hashlib,json,sys,tempfile,time,unittest
 from pathlib import Path
-from research_policy import local_change,check,grants,read,write,binance_spec,execute
+from research_policy import local_change,check,grants,read,write,binance_spec,execute,log_tail,checkpoint_status,resource_snapshot
 
 class ResearchPolicyTests(unittest.TestCase):
     def setUp(self):
@@ -36,6 +36,16 @@ class ResearchPolicyTests(unittest.TestCase):
         outside.write_text("secret")
         (Path(self.c["workspaces"]["bot_trading"])/"escape").symlink_to(outside)
         with self.assertRaises(PermissionError): read(self.c,"bot_trading","escape")
+    def test_cross_platform_path_anchors(self):
+        self.grant()
+        for path in ("/etc/passwd", "/Windows/System32", "C:relative.txt",
+                     "C:/Windows/System32", "//server/share/file.txt",
+                     "\\Windows\\System32", "\\\\server\\share\\file.txt",
+                     ".", "sub/../file.txt", "file.txt:stream", "NUL.txt",
+                     "COM1", "file.txt.", "file.txt ", ".env.local"):
+            with self.subTest(path=path),self.assertRaises(PermissionError):
+                check(self.c,"bot_trading","read",path)
+        self.assertEqual(read(self.c,"bot_trading","file.txt")["content"],"initial")
     def test_training_denied_without_os_sandbox(self):
         self.grant(["train-offline"])
         (Path(self.c["workspaces"]["bot_trading"])/"test.py").write_text("print(1)")
@@ -55,4 +65,18 @@ class ResearchPolicyTests(unittest.TestCase):
         p=Path(self.c["state_dir"])/"research-policies"/"bot_trading.json"
         obj=json.loads(p.read_text());obj["expires_at"]=time.time()-1;p.write_text(json.dumps(obj))
         with self.assertRaises(PermissionError): read(self.c,"bot_trading","file.txt")
+    def test_monitoring(self):
+        self.grant(["read","process-own"])
+        root=Path(self.c["workspaces"]["bot_trading"])
+        (root/"run.log").write_text("x"*100+" API_KEY=private-value")
+        self.assertNotIn("private-value",log_tail(self.c,"bot_trading","run.log",64)["tail"])
+        self.assertTrue(log_tail(self.c,"bot_trading","run.log",64)["truncated"])
+        (root/"checkpoint"/"slots").mkdir(parents=True)
+        (root/"checkpoint"/"slots"/"a.json").write_text("{}")
+        (root/"checkpoint"/"manifest.json").write_text("{}")
+        self.assertEqual(checkpoint_status(self.c,"bot_trading","checkpoint")["slots"],1)
+        self.assertTrue(checkpoint_status(self.c,"bot_trading","checkpoint")["manifest_exists"])
+        self.assertGreater(resource_snapshot(self.c,"bot_trading")["disk"]["total"],0)
+        local_change(self.c,"bot_trading",revoke=True)
+        with self.assertRaises(PermissionError): log_tail(self.c,"bot_trading","run.log")
 if __name__=="__main__": unittest.main()

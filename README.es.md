@@ -1,5 +1,188 @@
 # AI Control Plane — MCP Bridge y agentes CLI autónomos
 
+## Forge Full por defecto y elevación opcional del SO (2026-12-08)
+
+ACP ejecuta Forge con el parámetro nativo explícito `--mode bypass` tanto en sesiones nuevas como reanudadas. Forge lo denomina **Full**; `accept-edits` es Auto-edit. Una tarea expresamente de revisión puede conservar la intención independiente `ReadOnlyReview`. No cambia la selección nativa del proveedor ni del modelo. Full elimina las confirmaciones habituales de Forge; úsalo únicamente con instrucciones y espacios de trabajo confiables. Un directorio de trabajo no constituye un sandbox del SO y Full no equivale a elevación.
+
+**Instalación Multi-CLI 2.3.0-rc1 existente:** abre PowerShell local, permite que terminen los trabajos actuales y pausa los nuevos envíos. Desde el checkout vigente:
+
+```powershell
+Set-Location .\ai-control-plane-mcp\cli-autonomy
+.\Update-ACP-ForgeFull.ps1 -Workspace test
+```
+
+El actualizador específico prueba el candidato, verifica la cola, respalda la configuración, registro y launcher instalados, modifica únicamente el adaptador Forge y reinicia ACP. No termina trabajos activos. Conserva disponible localmente la credencial del túnel; no la imprimas. `-InstallOnly` deja ACP detenido tras instalar. Para versiones anteriores del bridge utiliza primero la actualización Multi-CLI descrita abajo; la instalación desde cero ya crea las plantillas Full.
+
+**Arranque como administrador:** abre PowerShell local como administrador, con ACP detenido, y añade `-Elevated` al actualizador. En los siguientes arranques:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -CLI forge -Workspace test -Elevated
+```
+
+Omite `-Elevated` para el arranque normal. El parámetro comprueba el token real de administrador y que la terminal sea interactiva; un worker activo no puede elevarse en caliente. Eleva el worker Windows/Forge, no el gateway WSL no-root existente. No otorga permisos root arbitrarios al túnel remoto ni cambia las reglas de aprobación del MCP.
+
+**Gateway root local en Linux/WSL (opcional y separado):** revisa e instala el gateway en una ubicación propiedad de root y no escribible por grupo/otros (por defecto `/opt/acp-mcp/ai-control-plane-mcp`), prepara configuración y estado privados e independientes de root y usa una copia de `Start-ACP-Root.sh` propiedad de root. Consulta la [guía de instalación en español](ai-control-plane-mcp/docs/INSTALL_ES.md) para la configuración exacta. No reutilices estado, credenciales o grants de la instancia normal ni conectes el túnel remoto. Se mantienen las aprobaciones exactas y se prohíbe la confianza persistente de comandos arbitrarios para root. El launcher está orientado a Linux/WSL; macOS no ha sido calificado.
+
+**Calificación:** el candidato pasó 28 pruebas del bridge en Windows; Forge instalado reportó `system/init.permissionMode=bypassPermissions` en inicio y reanudación (mock y OmniRoute real), con creación y edición reales de un archivo aislado. Pasaron las verificaciones sintácticas PowerShell y Bash. No se ha validado aún la activación en el worker MCP operativo, un reinicio completo del equipo ni el arranque elevado/root efectivo. GO del candidato no implica GO de producción.
+
+
+[English](README.md) · [Guía completa de instalación](ai-control-plane-mcp/docs/INSTALL_ES.md) · [Referencia del bridge](ai-control-plane-mcp/cli-autonomy/README.md)
+
+**Versión Windows vigente:** 2.3.0-rc1 en la rama `feat/multi-cli-router-v23`. La sección Multi-CLI prevalece sobre los procedimientos de actualización Windows anteriores. La guía específica incluye cómo obtener el código limpio en cualquier PC.
+
+
+## Enrutamiento Multi-CLI del host Windows (2.3.0-rc1)
+
+El bridge recuerda el CLI seleccionado en su SQLite privado existente. En un arranque en frío detecta Forge, Pax y Codex nativos compatibles; otros CLI headless pueden registrarse mediante plantillas locales validadas. Detectar un ejecutable no prueba el acceso al proveedor. Registrar nuevos ejecutables requiere detener worker y gateway stdio. Cambiar entre adaptadores ya registrados se realiza de forma atómica sin reiniciar, únicamente cuando no existen trabajos en cola o en ejecución. El cliente MCP remoto no puede cambiar la selección local.
+
+### Actualizar una instalación existente sin modificar WSL
+
+Ejecuta en PowerShell interactivo local, desde el código fuente de esta versión y con la clave de túnel disponible mediante la configuración existente. Verifica que no hay trabajos activos. El OneShot detiene únicamente el túnel ACP identificado y el worker inactivo, respalda el bridge Windows, ejecuta regresiones, registra Forge, lo selecciona y arranca worker y túnel. Rechaza túneles desconocidos y sesiones stdio que sigan abiertas. No actualiza el gateway WSL, reinicia el recolector, altera permisos SSH ni instala CLI o proveedores.
+
+```powershell
+Set-Location 'D:\works\ai-control-plane\.acp-research-source\ai-control-plane-mcp\cli-autonomy'
+.\Update-ACP-MultiCLI-OneShot.ps1 -CLI forge -ForgePath 'D:\aiclis\forge\forge.exe' -Workspace test -BackupDir 'D:\ACP-Research-Backups'
+```
+
+En otro PC sustituye las rutas por las reales. Si Forge está en PATH, omite `-ForgePath`. El respaldo es opcional y por defecto se guarda en el directorio instalado. Si el instalador detecta trabajos activos u otra sesión stdio, resuelve esa condición localmente; no finalices procesos ajenos. Si falla el arranque después de actualizar, revisa el error y el respaldo indicado. No se presupone éxito remoto.
+
+### Inicio habitual y cambio en caliente
+
+```powershell
+$Start = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1'
+& $Start -Workspace test                       # recordar ultimo CLI
+& $Start -ChooseCLI -Workspace test            # menu; Enter conserva seleccion
+& $Start -CLI forge -SelectOnly                 # cambio en caliente
+& $Start -CLI pax -SelectOnly                   # volver a Pax sin reiniciar
+& $Start -ChooseCLI -SelectOnly                 # menu con MCP activo
+```
+
+En una instalación nueva utiliza el instalador documentado con `-DefaultAdapter forge` y opcionalmente `-ForgePath`. Se preservan las plantillas locales de Pax y Codex. No se escanean programas arbitrarios ni se infiere su sintaxis: registra otros CLI nativos headless mediante plantillas de argumentos start/resume y modos de sesión soportados en la configuración local del bridge. Detén worker y gateway stdio antes de editar dicha configuración; reinicia y valida el adaptador. No incluyas credenciales en las plantillas. Forge conserva su configuración nativa de modelos y permisos, sin imponer modelos ni bypass desde MCP. Su mesh puede usar proveedores o puentes CLI internos según sus propios ajustes.
+
+Envía trabajos nuevos con `agent_submit(workspace, prompt, idempotency_key)` sin forzar el adaptador. Las sesiones anteriores conservan su CLI original: selecciónalo antes de reanudarlas. `agent_info` reporta CLI activo, registrados/disponibles y auditoría de selección/fallback. Si falta un ejecutable o falla la creación del proceso antes de arrancar, puede reintentarse automáticamente con otro CLI registrado, creando sesión nativa nueva cuando proceda. Si un proceso ya comenzó, registra el fallo y cambia el CLI para trabajos posteriores; nunca repite ciegamente una operación ya iniciada. Los trabajos en cola conservan su adaptador salvo fallback previo al arranque. Las interrupciones mantienen el gate de recuperación existente.
+
+### Aceptación y reversión
+
+Desde el código fuente ejecuta `python -m unittest -v test_bridge test_research_policy test_multicli`. Usa `python accept_multicli.py --forge-path <ejecutable-real>` para una prueba offline nativa de inicio/reanudación aislada; añade `--live` para probar inferencia con el proveedor (puede consumir cuota). Tras reiniciar consulta `agent_info`, envía una instrucción única de solo lectura al workspace `test`, consulta `agent_status` / `agent_result` y verifica adaptador y finalización. Revisa el respaldo guardado antes de revertir. El nombre de perfil de túnel `pax-nvidia` identifica el transporte, no el CLI de ejecución. Los permisos existentes y workspaces de producción se mantienen.
+
+Consulta la aceptación fechada del host instalado; los fallos iniciales del proveedor se conservan como evidencia.
+
+
+### Aceptación verificada del host — 5 de diciembre de 2026
+
+- Regresión Windows nativo y WSL: 27/27 en cada uno; cuatro scripts PowerShell validados sintácticamente. Inicio/reanudación offline con Forge nativo: PASS.
+- Bridge Windows 2.3.0-rc1 instalado + gateway WSL 1.1.0-rc3 existente: 46 herramientas combinadas (31 gateway + 15 bridge); server_info, agent_info, list_roots y agent_list_jobs remotos: PASS. Se conservaron raíces, permisos, cola y sesiones.
+- Trabajo remoto nuevo Forge: SUCCEEDED, salida 0, nonce exacto en 4,66 s. Reanudación real: FAILED (HTTP 429/400 del proveedor); la auditoría confirmó fallback Forge → Pax sin repetir el trabajo fallido. Después se verificó remotamente la selección en caliente Pax → Forge con worker activo. El proveedor sigue siendo intermitente; antes también devolvió HTTP 402. No se certifica la reanudación real ni producción.
+- El primer arranque confundió un heartbeat anterior con un worker vivo. La [corrección del iniciador](https://github.com/Trochez/ai-control-plane/commit/285c5feedf2a9f8159a9919c29285b66ac291474) quedó instalada en el host probado: comprueba el proceso real, normaliza separadores de ruta y exige un heartbeat posterior al vencimiento del anterior. Falta demostrar un apagado/reinicio completo con el iniciador corregido.
+
+### Diagnóstico y reglas de operación
+
+`agent_info.default_adapter` es la selección efectiva persistente; `configured_default` es solo la configuración original de respaldo. `available_adapters` indica presencia de ejecutables, no salud del modelo. Un fallo del proveedor puede seleccionar Pax; vuelve a ejecutar el selector para preferir Forge. Una sesión fallida no se reanuda automáticamente. Tras inspeccionar los posibles efectos, inicia sesión nueva con otra clave de idempotencia. No fuerces `adapter: pax` en directores o automatizaciones si se seleccionó Forge. El worker Windows ejecuta el CLI elegido; las herramientas directas de infraestructura (SSH, lecturas, Git, comandos legacy) siguen siendo independientes del CLI. Modelos, permisos y posibles puentes internos de Forge conservan su configuración nativa.
+
+Si el túnel responde pero `worker_alive=false`, comprueba el proceso real y arranca únicamente el worker faltante desde una consola local (no un segundo túnel):
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+& "$Base\Start-ACP-OneShot.ps1" -Workspace test
+```
+
+Usa el iniciador corregido. Mantén abierta la consola del worker; no mates procesos Python ajenos ni borres la base de datos/lock de la cola. Cambiar el CLI no elimina bloqueos de recuperación existentes (p. ej. `ai_control_plane`). Inspecciona procesos huérfanos, efectos e historial; luego detén el worker y usa el `ack-recovery` local documentado solo para ese workspace. Un permiso de investigación inactivo no impide los trabajos autónomos ya autorizados; las herramientas tipadas mantienen sus propios permisos. La confianza en comandos arbitrarios y las concesiones SSH de lectura siguen siendo políticas locales independientes: seleccionar un CLI no las concede ni amplía.
+
+Por defecto se acepta un conteo reconocido (39/42/44/46); con el gateway rc3 probado exige `-ExpectedTools 46`. Con el gateway rc2 de esta rama fuente espera 44 (29+15); 39/42 son variantes parciales anteriores. No reviertas un gateway rc3 ya instalado por actualizar el bridge Windows. Una instalación nueva debe utilizar el gateway compatible de esta rama. La extensión de perfiles SSH se mantiene por separado en `feat/p3r-ssh-read-profiles`; las ramas divergen y esta actualización de documentación no fusiona ni sustituye los gateways.
+
+
+## Confianza opcional en comandos locales sin aislamiento (gateway 1.1.0-rc2)
+
+**Peligro: no es un sandbox.** Desactivado por defecto. El operador local puede autorizar cualquier argv de `run_command` para las raíces seleccionadas durante un máximo de 30 días. La raíz limita el directorio inicial, no los archivos, credenciales, red o procesos alcanzables con los permisos del usuario del gateway. Las aprobaciones separadas no son una frontera de seguridad en este modo. No activar si la cuenta tiene credenciales de producción o trading. Revocar bloquea ejecuciones futuras, no detiene procesos independientes existentes. Las solicitudes pendientes anteriores no se autorizan retroactivamente.
+
+Tras la actualización coordinada completa y CI aprobada, ejecuta interactivamente (una sola confirmación para las raíces listadas):
+
+```powershell
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin trust-commands --root ai_control_plane p3r_research --minutes 43200
+```
+
+Escribe `TRUST_ARBITRARY_COMMANDS` solo después de aceptar los riesgos. Consulta/revoca localmente:
+
+```powershell
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin command-trust-status
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin revoke-command-trust
+```
+
+Director: prioriza las operaciones tipadas `research_wsl_*`. Cuando `request_action` devuelva `state=APPROVED` y `authorization=persistent_local_command_trust`, llama a `execute_action` con el mismo ID y argumentos exactos; no pidas `admin approve`. Si devuelve `PENDING`, detente o usa la alternativa tipada; nunca infieras autoridad. La caducidad, revocación y ruta de la raíz se verifican nuevamente al consumir la solicitud. Los demás tipos explícitos de acción mantienen su flujo de aprobación individual. Esto no equivale a ejecución durable aislada ni cualifica el sandbox.
+
+## Flujo histórico OneShot (2.2.0-rc1 — no usar para actualizar Multi-CLI)
+
+Para la instalación Windows existente, utiliza un checkout revisado en el disco elegido. Por ejemplo, después de finalizar los trabajos activos y detener el worker y túnel ACP:
+
+```powershell
+$Repo = 'D:\works\ai-control-plane\.acp-research-source'
+git -C $Repo pull --ff-only origin feat/workspace-research-policy-v2
+if ($LASTEXITCODE -ne 0) { throw 'Git update failed' }
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir 'D:\ACP-Research-Backups' -TempDir 'D:\ACP-Temp'
+```
+
+Si WSL ya se actualizó correctamente y solo falló Windows, añade `-ResumeWindowsOnly` al mismo comando. Las pruebas Windows se ejecutan antes de modificar WSL y el actualizador Windows restaura sus archivos si falla el descubrimiento esperado de 44 herramientas. Usa un directorio de respaldo privado fuera de las raíces expuestas. No se migra el runtime existente, VHD de WSL ni perfil del túnel.
+
+El instalador despliega el iniciador junto al runtime, tanto en una instalación nueva como en una actualización. Después de actualizar, inicia con:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research -TempDir 'D:\ACP-Temp' -RequireResearchGrant
+```
+
+`-RequireResearchGrant` comprueba la concesión Windows existente del workspace seleccionado; omítelo para arranque legacy de lectura. No concede permisos ni verifica la autorización del sandbox WSL. El flujo histórico rc2 exige 44 herramientas. Multi-CLI 2.3 reconoce conteos compatibles; exige 46 explícitamente para el gateway rc3 probado. El instalador Windows nuevo también admite `-TempDir`. `LOCAL_READY=PASS` no demuestra conexión remota ni cualificación del sandbox. Consulta los pasos de cualificación local. La política rechaza rutas Windows enraizadas, relativas a unidad, UNC y dispositivos reservados; CI nativa Windows se suma a CI Linux.
+
+## Candidata coordinada 2.2.0-rc1 — cualificación local obligatoria
+
+**No es una versión estable.** Las instrucciones 2.1.0 de abajo son históricas. Finaliza los trabajos activos y detén el worker y su túnel ACP (mantén OmniRoute). Utiliza un checkout revisado de la rama, PowerShell normal y el gateway Ubuntu/acpmcp existente.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$Root = 'D:\works\ai-control-plane'
+$Repo = Join-Path $Root '.acp-research-source'
+$Branch = 'feat/workspace-research-policy-v2'
+$BackupDir = 'D:\ACP-Research-Backups'
+if (!(Test-Path "$Repo\.git")) {
+    git -c core.autocrlf=false clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+} else {
+    $Current = git -C $Repo branch --show-current
+    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
+    git -C $Repo -c core.autocrlf=false pull --ff-only origin $Branch
+}
+if ($LASTEXITCODE -ne 0) { throw 'Git failed' }
+& "$Repo\ai-control-plane-mcp\cli-autonomy\Update-ACP-22-OneShot.ps1" -BackupDir $BackupDir
+```
+
+Esto conserva el checkout de actualización y el nuevo respaldo Windows en D:, sin cambiar la rama del repositorio de trabajo existente. `.gitattributes` fuerza LF en Bash y el actualizador normaliza CRLF existentes. El runtime Windows instalado, perfil del túnel y distribución WSL conservan sus ubicaciones; esto no migra el runtime ni el VHD. Mantén privado el directorio de respaldos y fuera de las raíces MCP. Tras una actualización exitosa, elimina el antiguo checkout `%LOCALAPPDATA%\ACP-Research-Source` únicamente si no tiene cambios locales ni commits sin publicar. No elimines el runtime activo, configuración, estado o perfil del túnel.
+
+El actualizador prueba ambas capas y conserva configuración y estado. Cada capa respalda sus archivos; el rollback entre capas no es atómico. Exige `COORDINATED_UPGRADE=PASS` y 44 herramientas descubiertas. Instala localmente los requisitos de sandbox como root de WSL si faltan; no reduzcas la seguridad del kernel para forzar un PASS:
+
+```powershell
+wsl -d Ubuntu -u root -- apt-get update
+wsl -d Ubuntu -u root -- apt-get install -y bubblewrap debootstrap
+wsl -d Ubuntu -u root -- debootstrap --variant=minbase --include=python3 noble /opt/acp-offline-rootfs https://archive.ubuntu.com/ubuntu/
+```
+
+El último comando presupone una ruta nueva/vacía y Ubuntu amd64; reutiliza una rootfs revisada si ya existe, sin sobrescribirla. La cualificación local como acpmcp crea una fixture sintética acotada bajo la raíz existente `p3r_research`:
+
+```powershell
+wsl -d Ubuntu -u acpmcp --cd /opt/acp-mcp/ai-control-plane-mcp --exec /opt/acp-mcp/ai-control-plane-mcp/.venv/bin/python -m acp_mcp.research_qualify --root p3r_research --rootfs /opt/acp-offline-rootfs
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin grant research-run --root p3r_research --minutes 43200
+wsl -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin grant research-download --root p3r_research --minutes 43200
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace p3r_research
+```
+
+Tras cualificar y conceder los permisos locales, ejecuta la aceptación sintética real antes del reinicio y nuevamente después (la segunda ejecución verifica el archivo ya existente en vez de descargarlo de nuevo):
+
+```powershell
+wsl -d Ubuntu -u acpmcp --cd /opt/acp-mcp/ai-control-plane-mcp --exec /opt/acp-mcp/ai-control-plane-mcp/.venv/bin/python -m acp_mcp.research_acceptance --root p3r_research --live-download
+```
+
+Exige `LOCAL_FIXTURE_ACCEPTANCE=PASS`, diez rondas aprobadas y cero solicitudes legacy nuevas. Es una prueba de protocolo local, no una prueba remota ChatGPT/Pax.
+
+Ejecuta la cualificación desde terminal interactiva; el módulo puede requerir cambiar primero el directorio de trabajo al gateway instalado (ver PYTHONPATH del wrapper). Escribe AUTHORIZE localmente cuando se solicite. Si falla la cualificación, detente: no debilites el sandbox. Comprueba `research_wsl_offline_run` con perfiles `acp-isolation-fixture` y `acp-training-fixture`. Las descargas requieren SHA256 publicado y quedan en estado privado; no hay trading real ni extracción automática. Para monitorizar rutas fuera de las raíces WSL configuradas, añade únicamente el directorio específico a [roots] del TOML local, nunca el home completo. Prioriza herramientas tipadas frente a aprobaciones legacy. La ejecución larga durable, exportación de modelos grandes, reinicio integrado y aceptación de carga real todavía no están cualificados; la fixture no certifica producción.
+
 ## Permisos persistentes de investigación — rama experimental 2.1.0-rc1
 
 La implementación está en [feat/workspace-research-policy-v2](https://github.com/Trochez/ai-control-plane/tree/feat/workspace-research-policy-v2) y **no está certificada para producción**. Agrega permisos locales persistentes, revocables y con vencimiento por workspace, además de cinco herramientas MCP: `research_grants`, `research_read`, `research_write`, `research_binance_spec` y `research_process_self`. Las aprobaciones legacy siguen intactas. La ejecución de Python, el entrenamiento y las descargas reales quedan **bloqueadas** hasta incorporar aislamiento del sistema operativo y controles de red comprobados. Un directorio autorizado no constituye un sandbox.
@@ -7,13 +190,34 @@ La implementación está en [feat/workspace-research-policy-v2](https://github.c
 Actualización oneshot desde un checkout revisado de esta rama, en PowerShell **sin privilegios de administrador**, después de detener explícitamente el bridge y el worker ACP:
 
 ```powershell
-$Repo = Join-Path $HOME 'src\acp-source'
-git -C $Repo fetch origin feat/workspace-research-policy-v2
-git -C $Repo switch feat/workspace-research-policy-v2
-& (Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1')
+$ErrorActionPreference = 'Stop'
+$Repo = Join-Path $env:LOCALAPPDATA 'ACP-Research-Source'
+$Branch = 'feat/workspace-research-policy-v2'
+if (-not (Test-Path -LiteralPath "$Repo\.git")) {
+    git clone --branch $Branch --single-branch https://github.com/Trochez/ai-control-plane.git $Repo
+    if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+} else {
+    $Current = git -C $Repo branch --show-current
+    if ($LASTEXITCODE -ne 0 -or $Current -ne $Branch) { throw 'Unexpected source branch' }
+    git -C $Repo pull --ff-only origin $Branch
+    if ($LASTEXITCODE -ne 0) { throw 'Update failed' }
+}
+$env:PYTHONUTF8 = '1'
+$env:PYTHONIOENCODING = 'utf-8'
+$Installer = Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-Research.ps1'
+if (-not (Test-Path -LiteralPath $Installer -PathType Leaf)) { throw 'Installer not found' }
+& $Installer
 ```
 
 El actualizador ejecuta pruebas, respalda archivos previos y `config.json`, y no sobrescribe Pax, OmniRoute, claves, modelo, aliases, ni perfil del túnel. Reinicia los componentes ACP con tu método habitual y verifica `agent_info` y `research_grants`.
+
+El directorio fuente se clona automáticamente si no existe; no se presupone un checkout en `$HOME/src/acp-source`. Antes de actualizar, detén únicamente el worker y túnel/bridge ACP tras confirmar que no hay trabajos activos. Mantén el proveedor en ejecución. Si la actualización termina correctamente, inicia la instalación existente con:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace bot_trading
+```
+
+**Verificado el 4 de diciembre de 2026:** el operador informó `UTF8=PASS`, Pax 0.77.0, `WORKER=PASS`, `TUNNEL_PROCESS=PASS` y `LOCAL_READY=PASS`; las llamadas MCP remotas `server_info`, `agent_info`, `list_roots` y `agent_list_jobs` se comprobaron independientemente con éxito. El bridge 2.1.0-rc1 informó worker activo, Pax por defecto, ningún workspace bloqueado y todos los permisos de investigación inactivos. El gateway base conserva versión 1.0.0 y 24 herramientas; el bridge agrega 11 (35 esperadas). Se omitió TCP del proveedor; en esta comprobación no se verificó independientemente el descubrimiento remoto de las cinco herramientas nuevas, inferencia Pax con sesión nueva ni aislamiento real. El arranque no activa permisos automáticamente. `TUNNEL_PROCESS=PASS` por sí solo no demuestra conectividad remota; las RPC remotas exitosas sí.
 
 La activación y revocación se ejecutan **solo localmente**, una vez por alcance/duración:
 
@@ -39,6 +243,9 @@ El paquete base 1.0.1 informa versión runtime 1.0.0. Autonomía 2.0.0-rc1 fue l
 
 ## 1. Prerrequisitos en Windows desde cero (una vez)
 
+**Elige el ejecutor antes de instalar.** Pax es un ejemplo opcional, no un requisito. Si prefieres Forge, instala su ejecutable nativo verificado, configura el proveedor dentro de Forge y valida `forge --version`, `forge run --help` y un prompt nativo inocuo. Omite la instalación/configuración de Pax salvo que lo quieras como respaldo. En la sección 3 sustituye `-DefaultAdapter pax` por `-DefaultAdapter forge` (y añade `-ForgePath 'C:\ruta\real\forge.exe'` si no está en PATH). Codex también es opcional; otros CLI headless requieren una plantilla local validada. No instales la utilidad Unix de archivos llamada pax como agente de código.
+
+
 Usa una cuenta Windows normal; eleva solo para instalar prerrequisitos del sistema. Instala Ubuntu WSL2 con Python 3.11+ (Ubuntu 24.04 es adecuado), Git, Python 3.12 y uv. Omite cada instalación si ya existe. El instalador actual usa literalmente Ubuntu, acpmcp y la ruta indicadas; si tu distribución se llama distinto, instala Ubuntu con ese nombre o revisa y adapta el instalador y legacy_argv. No desactives políticas corporativas ni controles de aplicaciones para ejecutar un binario.
 
 ```powershell
@@ -60,7 +267,7 @@ Abre PowerShell normal nuevo para actualizar PATH. Clona fuera de los proyectos 
 $Source = Join-Path $HOME 'src\acp-source'
 if (-not (Test-Path $Source)) {
     New-Item -ItemType Directory -Force (Split-Path $Source) | Out-Null
-    git clone https://github.com/Trochez/ai-control-plane.git $Source
+    git clone --branch feat/multi-cli-router-v23 --single-branch https://github.com/Trochez/ai-control-plane.git $Source
 }
 git -C $Source status --short --branch
 python --version
@@ -114,7 +321,7 @@ python3 --version
 id acpmcp >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash acpmcp
 sudo install -d -o acpmcp -g acpmcp /opt/acp-mcp
 # Fresh install only; do not overwrite an existing checkout.
-sudo -u acpmcp -H git clone https://github.com/Trochez/ai-control-plane.git /opt/acp-mcp
+sudo -u acpmcp -H git clone --branch feat/multi-cli-router-v23 --single-branch https://github.com/Trochez/ai-control-plane.git /opt/acp-mcp
 sudo -iu acpmcp
 cd /opt/acp-mcp/ai-control-plane-mcp
 bash install-local.sh
@@ -130,7 +337,7 @@ test = "/mnt/c/Users/YOUR_WINDOWS_USER/AppData/Local/ACP-CLI-Test"
 ```
 
 
-Ejecuta lo siguiente como acpmcp. Si Git indica dubious ownership, verifica dueño y confianza y, solo para ese checkout, ejecuta git config --global --add safe.directory /ruta/absoluta/real como acpmcp; nunca *. Comprueba exit_code de git_status, no solo éxito RPC. Espera 24 herramientas y la raíz test.
+Ejecuta lo siguiente como acpmcp. Si Git indica dubious ownership, verifica dueño y confianza y, solo para ese checkout, ejecuta git config --global --add safe.directory /ruta/absoluta/real como acpmcp; nunca *. Comprueba exit_code de git_status, no solo éxito RPC. Espera 29 herramientas del gateway de esta rama (31 con rc3) y la raíz test.
 
 ```bash
 # Still as acpmcp, with real path configured:
@@ -174,7 +381,7 @@ python "$Base\bridge.py" --config "$Base\config.json" doctor
 ```
 
 
-Esperado: INSTALL_PASS en instalación nueva, MCP_DISCOVERY_PASS: 35 y doctor con versión 2.1.0-rc1, default_adapter pax y workspace test. worker_alive puede ser false hasta iniciar el worker. Las seis herramientas adicionales son agent_info, agent_submit, agent_status, agent_result, agent_list_jobs y agent_cancel_queued. Descubrimiento no equivale a inferencia real.
+Esperado en esta rama: INSTALL_PASS, MCP_DISCOVERY_PASS: 44 con rc2 (46 con un gateway rc3 existente) y doctor con 2.3.0-rc1, adaptador seleccionado y workspace test. worker_alive puede ser false hasta iniciar el worker. Las seis herramientas adicionales son agent_info, agent_submit, agent_status, agent_result, agent_list_jobs y agent_cancel_queued. Descubrimiento no equivale a inferencia real.
 
 ## 4. Configurar OpenAI Secure MCP Tunnel (una vez; omitir si solo STDIO local)
 
@@ -254,7 +461,7 @@ $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'; & "$env:LOCALAPPDATA\ACP
 En cualquier PC Windows compatible, sustituye `bot_trading` por el alias registrado durante la instalación; usa el puerto real del proveedor local u omite `-ProviderPort` para otros proveedores. No requiere abrir Pax manualmente ni fijar un modelo. Comprueba que la clave del túnel esté cargada y el ejecutable tunnel-client esté en PATH. La ejecución mediante `agent_submit` es autónoma si la política local está habilitada; los permisos nativos del CLI siguen aplicándose. No existe un parámetro `-AutoApprove` o `-Yolo` en el launcher y las operaciones legacy conservan su autorización local. No se garantiza aprobación universal ni compatibilidad nativa con macOS/Linux.
 
 
-El lanzador utiliza los scripts instalados, activa UTF-8 y comprueba rutas, ejecutable del adaptador, presencia de clave, doctor y TCP opcional. Abre consolas independientes para worker y túnel solo cuando no estén activos. Mantenlas abiertas. No detiene procesos existentes ni edita políticas, y no puede verificar el perfil de un túnel existente ni el entorno de un worker ya iniciado. LOCAL_READY=PASS solo certifica comprobaciones locales; REMOTE_ACCEPTANCE=PENDING es intencional. Ante fallo revisa la consola correspondiente. Si PowerShell bloquea un script descargado, verifica su origen y sigue la política aprobada de tu organización sin desactivar controles.
+El lanzador utiliza los scripts instalados, activa UTF-8 y comprueba rutas, ejecutable del adaptador, presencia de clave, doctor y TCP opcional. Abre consolas independientes para worker y túnel solo cuando no estén activos. Mantenlas abiertas. No detiene procesos existentes; en arranque en frío puede registrar adaptadores y la selección local solo cambia el CLI activo. Verifica proceso y heartbeat, pero no el perfil de un túnel existente ni todo el entorno del worker. LOCAL_READY=PASS solo certifica comprobaciones locales; REMOTE_ACCEPTANCE=PENDING es intencional. Ante fallo revisa la consola correspondiente. Si PowerShell bloquea un script descargado, verifica su origen y sigue la política aprobada de tu organización sin desactivar controles.
 
 Alternativa manual (dos consolas PowerShell normales independientes, solo si el servicio correspondiente no está ejecutándose):
 
@@ -295,7 +502,7 @@ Ejecuta primero server_info, agent_info, list_roots, agent_list_jobs, git_status
   "workspace": "test",
   "adapter": "pax",
   "idempotency_key": "unique-operator-generated-key",
-  "prompt": "Read AGENTS.md, run git status --short --branch and git rev-parse HEAD, report the SHA256 of AGENTS.md. Do not modify files, access secrets, push, deploy or trade. Return ACP_PAX_END_TO_END_PASS and the Unicode character ✅ only if successful."
+  "prompt": "Read AGENTS.md, run git status --short --branch and git rev-parse HEAD, report the SHA256 of AGENTS.md. Do not modify files, access secrets, push, deploy or trade. Return ACP_SELECTED_CLI_END_TO_END_PASS and the Unicode character ✅ only if successful."
 }
 ```
 
