@@ -12,13 +12,13 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | REC-02 | REC-01 | Verify artifact hash and containment | Tampering/links/wrong path denied | CANDIDATE: real bounded artifact verification, native Windows handle and POSIX identity checks PASS |
 | REC-03 | REC-02 | Transactional recovery eligibility | Duplicate and crash tests; bounded attempts | PARTIAL: fixture-only transactional seal/claim, epoch fencing and retry bounds PASS; MCP admission integration pending |
 | REC-04 | REC-03 | Real checkpoint resume fixture | No duplicate side effects, unsafe jobs remain blocked | PARTIAL: real crash/restart fixture, 7 unique receipts PASS Win/WSL; actual CLI recovery not qualified |
-| REC-05 | REC-01,REC-02,REC-03/04 fixture qualification | Integrate constrained workload with durable owner/controller | Persist launch/exit evidence and atomic resume; no arbitrary CLI replay | CANDIDATE: opt-in transactional profile integrated; CI and live acceptance pending |
-| REC-06 | REC-05 | Real MCP admission and recovery qualification | Crash/restart test, preserved IDs, no duplicate receipts or uncertain side effects | CANDIDATE: real stdio/worker fault-injection test authored; execution evidence pending |
+| REC-05 | REC-01,REC-02,REC-03/04 fixture qualification | Integrate constrained workload with durable owner/controller | Persist launch/exit evidence and atomic resume; no arbitrary CLI replay | DONE: constrained profile integrated, CI and native deployment PASS; opt-in disabled by default |
+| REC-06 | REC-05 | Real MCP admission and recovery qualification | Crash/restart test, preserved IDs, no duplicate receipts or uncertain side effects | PARTIAL: real local MCP stdio recovery PASS; live remote opt-in qualification pending |
 | WD-01 | — | Bounded repeat-tool diagnostic | Distinct successes, repeated errors, repeated successes, bounded state | DONE: bounded diagnostic tests PASS; v246 deployed |
 | WD-02 | WD-01 | Persist diagnostic without declaring progress | No false reset; no forced kill on repeat evidence alone | DONE: schema6 deployed; persistence tests PASS; no reset/kill |
 | WD-03 | WD-02 | Surface diagnostic in monitor/API | State and age; old schema compatible | PARTIAL: monitor deployed; snapshot test PASS; remote proxy refresh qualification pending |
-| QUO-01 | — | Operator-declared provider/model group policy | Unknown group explicit; strict parse | PENDING |
-| QUO-02 | QUO-01 | Atomic group reservations | Competing adapters share budget, no oversubscription | PENDING |
+| QUO-01 | — | Operator-declared provider/model group policy | Unknown group explicit; strict parse | CANDIDATE: strict operator-declared adapter group budgets; unknown models not inferred |
+| QUO-02 | QUO-01 | Atomic group reservations | Competing adapters share budget, no oversubscription | CANDIDATE: serialized shared group admission and fallback; unresolved jobs retain capacity |
 | QUO-03 | — | Per-device GPU metrics and affinity | Unknown device denied, no vendor mandatory | PENDING |
 | QUO-04 | QUO-02,QUO-03 | Real provider/GPU qualification | Actual device limits; no guessed remote quota | PENDING |
 | ETA-01 | — | Chronological held-out ETA scoring | No future leakage; coverage/MAE/sample counts | DONE: chronological scoring tests PASS; deployed |
@@ -31,13 +31,14 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | BOOT-02 | BOOT-01 | Actual fresh Windows boot acceptance | Owner-approved reboot; preference/grants/queue persist | PENDING |
 | ROL-01 | — | Isolated rollback across latest schema | Older code reads DB, IDs/records preserved | PENDING |
 | ROL-02 | ROL-01 | Guarded maintenance rollback qualification | No active jobs, verified backup and restart | PENDING |
-| CFG-01 | — | Validate local policy reload semantics | Invalid update fails closed; active work unaffected | PENDING |
-| CFG-02 | CFG-01 | Atomic complete reload scope | No unsafe config drift; requires restart for incompatible changes | PENDING |
+| CFG-01 | — | Validate local policy reload semantics | Invalid update fails closed; active work unaffected | CANDIDATE: malformed and immutable drift deny claims; active job preserved |
+| CFG-02 | CFG-01 | Atomic complete reload scope | No unsafe config drift; requires restart for incompatible changes | PARTIAL: worker scheduler policy snapshot reload; coordinated proxy restart required for other changes |
 | ROOT-01 | — | Audit Linux elevated profile | Local opt-in, private config, no remote arbitrary root | PENDING |
 | ROOT-02 | ROOT-01 | Qualify isolated Linux profile | Actual authorized local environment; do not elevate remotely | PENDING |
 | MON-01 | — | Cross-platform terminal/layout test | No historical cards; changed rows only; narrow terminal | PENDING |
 | MON-02 | MON-01 | Real Linux/macOS interactive qualification | Explicit unsupported cases | PENDING |
-| MON-03 | MON-01 | Native plan or explicit workload total instrumentation | Verified denominator, monotonic scoped units and no fabricated global percent; preserve original job prompt semantics | PENDING |
+| MON-03 | MON-01 | Native plan or explicit workload total instrumentation | Verified denominator, monotonic scoped units and no fabricated global percent; preserve original job prompt semantics | CANDIDATE: opt-in job plan reporter, fixed denominator, worker fixture PASS; native Forge/Pax acceptance pending |
+| MON-04 | MON-03 | Native Forge/Pax plan reporting acceptance | Real jobs with declared total; exact output and no tool restriction preserved | PENDING |
 | DOC-01 | all feature gates | Consolidated EN/ES instructions | Install/start/monitor/stop/recovery/rollback, limitations | PENDING |
 | QA-01 | feature gates | Windows/Linux regression and CI | Exact SHA and pass/fail/skip | PENDING |
 | QA-02 | QA-01,BOOT-02,ROL-02 | End-to-end maintenance acceptance | Fresh proxy, native adapters, queue integrity | PENDING |
@@ -57,3 +58,9 @@ User reported no progress bar in active Forge job 7d9a4952-b351-426e-8e69-4549b1
 
 ## REC05/06 isolated remote candidate
 Branch feat/acp-rec05-06 based on 715346ab51a7473f74f93baa91c3cbd7cc7f4b10. Local MCP returned Session terminated; no local edits or deployment. See cli-autonomy/RECOVERY-MCP.md. Recovery applies only to fixed opt-in receipts, never arbitrary Forge/Pax. Preserve existing PR5 and reconcile after connection restored.
+
+## REC05_06_MERGE_DEPLOY_20261208_1912
+PR6 merged at 0b025bccea100dcd37b0c6a2d9050b17dcb06173, exact tree same as qualified head 1f828ab0ef094956ef00483272e7c8e3e731e8bd. CI 48192576760 and postmerge 48193592900 both SUCCESS, 6/6 matrix jobs each. Local Windows full139/139 PASS, real stdio fault test exit73->0 same job/session seven unique receipts. Native v247 deployment PASS PID21168->29432 elevated, schema7, Forge preferred, max null, no queued or running jobs interrupted, config hash preserved, profile default disabled; local fresh probe49 PASS. Backup adaptive-v247-recovery-backup-20261208-191224-08a12549. bridge SHA8ac3633230be9956970fd08f68b0c9fee920555175a5345f949a0ce875e3284f. Existing proxy 2.4.6-rc1, verified worker 2.4.7-rc1. Do not rerun deployment. Local profile intentionally not enabled in live config; remote opt-in qualification still open. No automatic replay of arbitrary Forge/Pax or uncertain supervisor exits. WSL local psutil missing; CI Linux passed; do not claim WSL live qualification. Preserve monitor V6, all projects and current tunnel. Continue remaining atomic tasks; GO integral pending.
+
+## V248 candidate
+MON-03, CFG-01/02, QUO-01/02 code and tests implemented. Windows 148/148 PASS before final defensive exception and old-proxy compatibility guards; final regression required. No live changes. See ADAPTIVE-V248.md. No actual upstream model quota or semantic progress implied.

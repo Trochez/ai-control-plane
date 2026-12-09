@@ -1,7 +1,7 @@
 """Read-only scheduler snapshot; no job submission, policy changes or host commands."""
 from __future__ import annotations
 import json,time
-import adaptive_schema,adaptive_safety
+import adaptive_schema,adaptive_safety,provider_groups
 import monitor_adaptive as monitor
 
 def snapshot(q,workspace=None):
@@ -12,7 +12,7 @@ def snapshot(q,workspace=None):
     result={"observed":now,"worker":info["worker_identity"],"worker_alive":info["worker_alive"],
       "mode":info["scheduler_mode"],"maximum":info["max_workers"],"preferred_adapter":info["preferred_adapter"],
       "active_adapter":info["default_adapter"],"running":info["running"],"pending":info["pending"],
-      "runtime":info["scheduler_runtime"],"graphs":[],"jobs":[]}
+      "runtime":info["scheduler_runtime"],"provider_groups":info.get("provider_groups",{"basis":"unavailable_on_legacy_proxy"}),"graphs":[],"jobs":[]}
     runtime=info["scheduler_runtime"]
     with monitor.readonly(q.path) as d:
         result["reservations"]=adaptive_schema.active_reservations(d)
@@ -31,6 +31,7 @@ def snapshot(q,workspace=None):
                     import recovery_controller
                     if not recovery_controller.enabled(q.c):reasons.append("recovery_profile_disabled")
                 elif not q.available(j["adapter"]):reasons.append("adapter_unavailable")
+                if not provider_groups.eligible(d,getattr(q,"provider_groups",{}),j["adapter"]):reasons.append("declared_provider_group_full")
                 if not q.policy.is_adaptive() and info["running"]>=q.policy.workers:reasons.append("fixed_capacity")
                 if not reasons:reasons.append("awaiting_admission_reason_not_verified")
             u=j["units"]

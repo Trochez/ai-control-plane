@@ -5,10 +5,10 @@ import research_policy
 import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources, adaptive_dag, adaptive_safety, adaptive_lifecycle
 import threading, shutil
 import adapter_preference, adaptive_cancel, acp_unit_progress
-import recovery_controller
+import recovery_controller, progress_plan, provider_groups
 import inactivity_watchdog as watchdog
 
-VERSION = "2.4.7-rc1"
+VERSION = "2.4.8-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -56,22 +56,36 @@ def load(path):
             if field=="resume" and "{session}" not in a[field]: raise ValueError("Missing resume session placeholder")
         if a["session_mode"]=="assigned" and "{session}" not in a["start"]: raise ValueError("Assigned session requires placeholder")
     recovery_controller.enabled(c)
+    progress_plan.workspaces(c)
+    provider_groups.parse(c)
     argv_check(c["legacy_argv"])
     state.mkdir(parents=True,exist_ok=True)
     c["state_dir"]=str(state); c["workspaces"]={k:str(v) for k,v in roots.items()}; c["_config_path"]=str(config)
     return c
 
+# Only these scheduler fields are live-reloadable. Other configuration is a
+# process-start contract shared with the MCP proxy and active jobs.
+RELOADABLE={"workers","adaptive_scheduler","minimum","maximum","cpu_percent","ram_percent","reserve_cores","reserve_ram","reserve_disk","up_cooldown","down_cooldown","provider_slots","max_disk_io_bps","max_network_bps"}
+def immutable_config(c):
+    value={k:v for k,v in c.items() if k not in RELOADABLE and k!="_config_path"}
+    if "state_dir" in value:value["state_dir"]=str(Path(value["state_dir"]).resolve())
+    if "workspaces" in value:value["workspaces"]={k:str(Path(v).resolve()) for k,v in value["workspaces"].items()}
+    return js(value)
+
 class Queue:
     version=VERSION
     def __init__(self,c):
         recovery_controller.enabled(c)
+        progress_plan.workspaces(c)
         self.c=c; self.path=Path(c["state_dir"])/"jobs-v2.sqlite3"
         with self.db() as db: db.executescript(SCHEMA)
         with self.db(True) as db: adaptive_schema.migrate(db)
         self.resource_declarations=adaptive_safety.declarations(c)
+        self.provider_groups=provider_groups.parse(c)
         self.admission=adaptive_admission.AdaptiveAdmission(c)
         self.policy=adaptive_policy.parse_adaptive_policy(c)
         self.policy_error=None
+        self.immutable_config=immutable_config(c)
         self.last_reload=0
     @contextlib.contextmanager
     def db(self,write=False):
@@ -108,7 +122,7 @@ class Queue:
     def launch_fallback(self,j,excluded):
         if j.get("native_id"): return None
         with self.db(True) as d:
-            old=j["adapter"]; new=self.alternative(old,excluded)
+            old=j["adapter"]; new=next((n for n in self.c["adapters"] if n!=old and n not in excluded and self.available(n) and provider_groups.eligible(d,self.provider_groups,n,j["id"])),None)
             if not new or (self.policy.is_adaptive() and not adaptive_safety.eligible(d,new)): return None
             row=d.execute("SELECT status,adapter FROM jobs WHERE id=?",(j["id"],)).fetchone()
             if not row or row["status"]!="RUNNING" or row["adapter"]!=old: return None
@@ -129,21 +143,24 @@ class Queue:
             if self.active(d)==old:
                 new=self.alternative(old)
                 if new and (not pref or adapter_preference.healthy_for_admission(self,d,new)): self.change(d,new,"failed turn; future jobs only, no replay",j["id"])
-    def submit(self,workspace,prompt,idempotency_key,session_id=None,adapter=None):
+    def submit(self,workspace,prompt,idempotency_key,session_id=None,adapter=None,progress_plan_enabled=None):
         if workspace not in self.c["workspaces"]: raise ValueError("Workspace not authorized")
         if not isinstance(prompt,str) or not 1<=len(prompt)<=7000 or "\x00" in prompt or prompt.startswith("-"): raise ValueError("Invalid prompt")
         if not isinstance(idempotency_key,str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{8,128}",idempotency_key): raise ValueError("Invalid idempotency key")
         if session_id is not None and not isinstance(session_id,str): raise ValueError("Invalid session")
         with self.db(True) as d:
-            return self._submit(d,workspace,prompt,idempotency_key,session_id,adapter)
-    def _submit(self,d,workspace,prompt,idempotency_key,session_id,adapter):
+            return self._submit(d,workspace,prompt,idempotency_key,session_id,adapter,progress_plan_enabled)
+    def _submit(self,d,workspace,prompt,idempotency_key,session_id,adapter,progress_plan_enabled=None):
+        reporting=progress_plan.requested(self.c,workspace,progress_plan_enabled)
         session=d.execute("SELECT * FROM sessions WHERE id=?",(session_id,)).fetchone() if session_id else None
         requested=adapter
         digest="v23:"+hashlib.sha256(js([workspace,prompt,session_id,requested]).encode()).hexdigest()
+        if progress_plan_enabled is not None:
+            digest="plan-v1:"+hashlib.sha256(js([workspace,prompt,session_id,requested,progress_plan_enabled]).encode()).hexdigest()
         old=d.execute("SELECT * FROM jobs WHERE idem=?",(idempotency_key,)).fetchone()
         if old:
             legacy=hashlib.sha256(js([workspace,prompt,session_id,requested or old["adapter"]]).encode()).hexdigest()
-            if old["digest"] not in (digest,legacy): raise ValueError("Idempotency conflict")
+            if old["digest"]!=digest and (progress_plan_enabled is not None or old["digest"]!=legacy): raise ValueError("Idempotency conflict")
             return self.public(old)
         active=self.active(d)
         pref=adapter_preference.preferred(self,d)
@@ -179,6 +196,7 @@ class Queue:
         else:
             session_id=uid(); d.execute("INSERT INTO sessions VALUES(?,?,?,NULL)",(session_id,workspace,adapter))
         jid=uid(); d.execute("INSERT INTO jobs(id,idem,digest,session,workspace,adapter,prompt,status,created) VALUES(?,?,?,?,?,?,?,?,?)",(jid,idempotency_key,digest,session_id,workspace,adapter,prompt,"QUEUED",time.time()))
+        if reporting:progress_plan.register(d,jid,self.version)
         return self.public(d.execute("SELECT * FROM jobs WHERE id=?",(jid,)).fetchone())
     def submit_graph(self,nodes,idempotency_key,adapter=None):
         with self.db(True) as d:
@@ -206,6 +224,7 @@ class Queue:
             if stopped:result["stop_request"]=stopped
             units=acp_unit_progress.details(d,job_id)
             if units:result["reported_units"]=units
+            if progress_plan.active(d,job_id):result["progress_plan"]="reported-plan-v1"
             if r["adapter"]==recovery_controller.ADAPTER:result["recovery_profile"]=recovery_controller.status(d,job_id)
             return result
     def list(self,limit=20):
@@ -232,7 +251,8 @@ class Queue:
             running=d.execute("SELECT count(*) FROM jobs WHERE status='RUNNING'").fetchone()[0]
             pending=d.execute("SELECT count(*) FROM jobs WHERE status='QUEUED'").fetchone()[0]
             events=[dict(r) for r in d.execute("SELECT ts,old,new,reason,job FROM adapter_events ORDER BY id DESC LIMIT 10")]
-        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":active,"configured_default":self.c["default_adapter"],"preferred_adapter":preferred or self.c["default_adapter"],"available_adapters":[n for n in self.c["adapters"] if self.available(n)],"adapter_events":events,"fallback_policy":"pre-launch retry; after launch future jobs only","worker_alive":age is not None and 0<=age<15 and (worker_identity is None or worker_identity["verified"]),"worker_identity":worker_identity,"blocked_workspaces":blocked,"workers":runtime.get("target",self.policy.workers) if self.policy.is_adaptive() else self.policy.workers,"scheduler_mode":self.policy.mode,"max_workers":self.policy.maximum if self.policy.is_adaptive() else self.policy.workers,"scheduler_runtime":runtime,"running":running,"pending":pending,"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration"}
+            groups=provider_groups.snapshot(d,self.provider_groups,self.c["adapters"])
+        return {"version":VERSION,"workspaces":list(self.c["workspaces"]),"adapters":list(self.c["adapters"]),"default_adapter":active,"configured_default":self.c["default_adapter"],"preferred_adapter":preferred or self.c["default_adapter"],"available_adapters":[n for n in self.c["adapters"] if self.available(n)],"adapter_events":events,"fallback_policy":"pre-launch retry; after launch future jobs only","worker_alive":age is not None and 0<=age<15 and (worker_identity is None or worker_identity["verified"]),"worker_identity":worker_identity,"blocked_workspaces":blocked,"workers":runtime.get("target",self.policy.workers) if self.policy.is_adaptive() else self.policy.workers,"scheduler_mode":self.policy.mode,"max_workers":self.policy.maximum if self.policy.is_adaptive() else self.policy.workers,"scheduler_runtime":runtime,"running":running,"pending":pending,"legacy_approvals":"unchanged","research_grants":research_policy.grants(self.c),"model_selection":"CLI configuration","provider_groups":groups}
     def heartbeat(self):
         with self.db(True) as d:
             stamp=str(time.time())
@@ -240,6 +260,7 @@ class Queue:
             d.execute("INSERT OR REPLACE INTO meta VALUES('watchdog_mode','inactivity-v1')")
             d.execute("INSERT OR REPLACE INTO meta VALUES('scheduler_protocol',?)",("dag-v1:"+stamp,))
             recovery_controller.heartbeat(self,d,stamp)
+            progress_plan.heartbeat(d,stamp)
             d.execute("INSERT OR REPLACE INTO meta VALUES('worker_identity',?)",(js({"pid":os.getpid(),"born":adaptive_lifecycle.birth(os.getpid()),"version":VERSION,"observed":float(stamp)}),))
     def recover(self):
         with self.db(True) as d:
@@ -275,6 +296,7 @@ class Queue:
                         d.execute("UPDATE jobs SET status='CANCELLED',finished=?,error='Invalid recoverable profile identity' WHERE id=?",(time.time(),r["id"]));continue
                 if r["workspace"] not in self.c["workspaces"] or (not fixed and r["adapter"] not in self.c["adapters"]):
                     d.execute("UPDATE jobs SET status='CANCELLED',finished=?,error='Policy removed' WHERE id=?",(time.time(),r["id"])); continue
+                if not provider_groups.eligible(d,self.provider_groups,r["adapter"]):continue
                 resources=self.resource_declarations.get(r["workspace"],{})
                 if adaptive_safety.conflict(d,resources): continue
                 if self.policy.is_adaptive() and not adaptive_safety.eligible(d,r["adapter"]): continue
@@ -305,16 +327,22 @@ class Queue:
         self.last_reload=time.monotonic()
         try:
             raw=json.loads(Path(path).read_text(encoding="utf-8-sig"))
-            if raw.get("enabled") is not True: raise ValueError("Local policy disabled")
-            if recovery_controller.enabled(raw)!=recovery_controller.enabled(self.c):raise ValueError("Changing recovery profile requires worker restart")
+            if not isinstance(raw,dict) or raw.get("enabled") is not True: raise ValueError("Local policy disabled or invalid")
+            if immutable_config(raw)!=self.immutable_config:raise ValueError("Changing non-scheduler configuration requires coordinated restart")
             new=adaptive_policy.parse_adaptive_policy(raw)
             if new.mode!=self.policy.mode: raise ValueError("Changing scheduler mode requires worker restart")
+            # Construct the full new effective policy before publishing anything.
+            # Do not mutate the config dictionary retained by active executions.
+            candidate={k:v for k,v in self.c.items() if k not in RELOADABLE}
+            candidate.update({k:v for k,v in raw.items() if k in RELOADABLE})
             if new!=self.policy:
-                self.c["adaptive_scheduler"]=raw.get("adaptive_scheduler",raw.get("workers")) if new.is_adaptive() else raw["workers"]
+                admission=adaptive_admission.AdaptiveAdmission(candidate)
+                if admission.policy!=new:raise ValueError("Inconsistent admission policy")
+                self.c=candidate
                 self.policy=new
-                self.admission=adaptive_admission.AdaptiveAdmission(self.c)
+                self.admission=admission
             self.policy_error=None
-        except (OSError,ValueError,TypeError,KeyError,OverflowError) as e:
+        except (OSError,ValueError,TypeError,KeyError,OverflowError,AttributeError) as e:
             self.policy_error=type(e).__name__
     def adaptive_tick(self):
         self.refresh_policy()
@@ -411,6 +439,7 @@ def run_job(q,j):
     c=q.c; a=c["adapters"][j["adapter"]]; p=None; code=None; state="FAILED"; native=None; answer=""; error=""
     env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
     env.update(PYTHONUTF8="1",PYTHONIOENCODING="utf-8")
+    with q.db() as d:reporting=progress_plan.active(d,j["id"])
     with tempfile.TemporaryDirectory(prefix="acp-job-",ignore_cleanup_errors=True) as temp, open(Path(temp)/"stdout","w+b") as out,tempfile.TemporaryFile() as err:
         progress_path=Path(temp)/"progress.json"
         env.update(ACP_PROGRESS_FILE=str(progress_path),ACP_JOB_ID=j["id"],ACP_PROGRESS_REPORTER=str(Path(acp_unit_progress.__file__).resolve()))
@@ -421,7 +450,7 @@ def run_job(q,j):
                 attempted.add(j["adapter"])
                 a=c["adapters"][j["adapter"]]
                 try:
-                    argv,stream=forge_stream_argv(a,j)
+                    argv,stream=forge_stream_argv(a,progress_plan.instrument(j,reporting))
                     q.mark_launching(j)
                     p=subprocess.Popen(argv,cwd=c["workspaces"][j["workspace"]],env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,shell=False,start_new_session=os.name!="nt")
                     break
@@ -518,7 +547,7 @@ def spec(name,description,props,required=(),read=True):
 TOOLS=[
 spec("agent_info","Read local adapter policy and worker health",{}),
 spec("agent_scheduler_snapshot","Read active jobs, worker identity, reservations, queue causes, measured units and ETA; no mutation",{"workspace":S}),
-spec("agent_submit","Queue a prompt for an operator-configured CLI and workspace; agent may use its locally configured coding tools.",{"workspace":S,"prompt":S,"idempotency_key":S,"session_id":S,"adapter":S},("workspace","prompt","idempotency_key"),False),
+spec("agent_submit","Queue a prompt for an operator-configured CLI and workspace; agent may use its locally configured coding tools.",{"workspace":S,"prompt":S,"idempotency_key":S,"session_id":S,"adapter":S,"progress_plan_enabled":{"type":"boolean","description":"Optional workload-reported fixed plan; original task restrictions take precedence"}},("workspace","prompt","idempotency_key"),False),
 spec("agent_status","Read job state",{"job_id":S},("job_id",)),
 spec("agent_submit_graph","Atomically queue independent sessions with a DAG of prerequisites; requires graph-aware worker",{"nodes":{"type":"array","items":{"type":"object","properties":{"name":S,"workspace":S,"prompt":S,"depends_on":{"type":"array","items":S},"depends_on_jobs":{"type":"array","items":S},"priority":{"type":"integer"}},"required":["name","workspace","prompt"],"additionalProperties":False}},"idempotency_key":S,"adapter":S},("nodes","idempotency_key"),False),
 spec("agent_graph_status","Read persisted dependencies, status and evidence-based critical path",{"graph_id":S},("graph_id",)),

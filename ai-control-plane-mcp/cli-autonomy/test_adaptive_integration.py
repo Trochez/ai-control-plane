@@ -79,8 +79,27 @@ class AdaptiveIntegration(unittest.TestCase):
         path.write_text(json.dumps(new),encoding="utf-8");q.last_reload=0;q.refresh_policy()
         self.assertIsNone(q.policy_error);self.assertEqual(q.policy.ram_percent,70)
         with patch.object(q.admission,"observe",side_effect=lambda p:self.snapshot()):self.assertIsNotNone(q.claim())
+    def test_reload_preserves_active_config_and_rejects_drift(self):
+        import json
+        path=self.root/"config.json";self.c["_config_path"]=str(path);self.c["enabled"]=True
+        q,jobs=self.queue(2);old=q.c
+        with patch.object(q.admission,"observe",return_value=self.snapshot()):j=q.claim()
+        self.assertEqual(q.status(j["id"])["status"],"RUNNING")
+        path.write_text("[]");q.refresh_policy()
+        self.assertIsNotNone(q.policy_error);self.assertIsNone(q.claim())
+        q.last_reload=0
+        changed=dict(self.c,timeout_seconds=20)
+        path.write_text(json.dumps(changed));q.refresh_policy()
+        self.assertIsNotNone(q.policy_error);self.assertIsNone(q.claim());self.assertIs(q.c,old)
+        changed=dict(self.c,reserve_ram=123456789,adaptive_scheduler={"minimum":2,"maximum":None,"ram_percent":71})
+        path.write_text(json.dumps(changed));q.last_reload=0;q.refresh_policy()
+        self.assertIsNone(q.policy_error);self.assertEqual(q.policy.reserve_ram,123456789)
+        self.assertEqual(q.admission.policy,q.policy);self.assertIsNot(q.c,old)
+        self.assertEqual(old["adaptive_scheduler"]["minimum"],2)
+        self.assertEqual(q.status(j["id"])["status"],"RUNNING")
+        q.finish(j,"SUCCEEDED",0,"OK","")
     def test_legacy_migration_idempotent(self):
         q,jobs=self.queue(1);q2=bridge.Queue(self.c)
         self.assertEqual(q2.status(jobs[0]["id"])["status"],"QUEUED")
-        with q2.db() as d:self.assertEqual(adaptive_schema.get_schema_version(d),7)
+        with q2.db() as d:self.assertEqual(adaptive_schema.get_schema_version(d),8)
 if __name__=="__main__":unittest.main()
