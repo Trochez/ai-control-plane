@@ -11,7 +11,7 @@ import adaptive_lifecycle,adaptive_cancel
 import checkpoint_contract as contract
 import recovery_fixture as fixture
 
-ADAPTER="fixture"
+ADAPTER="acp-recoverable-v1"
 MAX_TOTAL=128
 PROTOCOL="rec-v1:"
 def enabled(c):
@@ -56,7 +56,7 @@ def submit(q,total,input_sha256,idempotency_key):
         reserve=q.policy.reserve_disk if q.policy.is_adaptive() else 0
         if shutil.disk_usage(q.c["state_dir"]).free-reserve<(pending+1)*65536:raise ValueError("Insufficient queue storage headroom")
         job,session=str(uuid.uuid4()),str(uuid.uuid4())
-        ident=dict(job_id=job,session_id=session,native_session_id=None,workspace="test",adapter=ADAPTER,profile=fixture.PROFILE,job_digest=digest,input_sha256=input_sha256)
+        ident=dict(job_id=job,session_id=session,native_session_id=None,workspace="test",adapter="fixture",profile=fixture.PROFILE,job_digest=digest,input_sha256=input_sha256)
         d.execute("INSERT INTO sessions VALUES(?,?,?,NULL)",(session,"test",ADAPTER))
         d.execute("INSERT INTO jobs(id,idem,digest,session,workspace,adapter,prompt,status,created) VALUES(?,?,?,?,?,?,?,?,?)",(job,idem,"rec-v1:"+digest,session,"test",ADAPTER,fixture.PROFILE,"QUEUED",time.time()))
         fixture.create(d,ident,total)
@@ -65,7 +65,7 @@ def submit(q,total,input_sha256,idempotency_key):
 def valid_job(q,d,j):
     if not enabled(q.c) or j["workspace"]!="test" or j["adapter"]!=ADAPTER:raise ValueError("Unqualified recovery job")
     r=fixture.get(d,j["id"]);ident=contract.identity(json.loads(r["identity_json"]))
-    if not 1<=r["total"]<=MAX_TOTAL or ident["job_id"]!=j["id"] or ident["session_id"]!=j["session"] or ident["workspace"]!="test" or ident["adapter"]!=ADAPTER or ident["profile"]!=fixture.PROFILE or j["digest"]!="rec-v1:"+ident["job_digest"]:raise ValueError("Recovery job identity mismatch")
+    if not 1<=r["total"]<=MAX_TOTAL or ident["job_id"]!=j["id"] or ident["session_id"]!=j["session"] or ident["workspace"]!="test" or ident["adapter"]!="fixture" or ident["profile"]!=fixture.PROFILE or j["digest"]!="rec-v1:"+ident["job_digest"]:raise ValueError("Recovery job identity mismatch")
     expected=contract.sha(contract.canonical([fixture.PROFILE,"test",r["total"],ident["input_sha256"]]))
     if expected!=ident["job_digest"]:raise ValueError("Recovery input mismatch")
     return r,ident
