@@ -27,7 +27,7 @@ def snapshot(q,workspace=None):
                 if j["backoff"].get("until_ts",0)>now or j["backoff"].get("probe_job"):reasons.append("provider_circuit")
                 if adaptive_safety.conflict(d,q.resource_declarations.get(j["workspace"],{})):reasons.append("declared_resource_conflict")
                 if 0<=now-runtime.get("observed",0)<15 and runtime.get("reason")=="invalid_policy":reasons.append("invalid_policy")
-                if j["adapter"]=="fixture":
+                if j["adapter"]=="acp-recoverable-v1":
                     import recovery_controller
                     if not recovery_controller.enabled(q.c):reasons.append("recovery_profile_disabled")
                 elif not q.available(j["adapter"]):reasons.append("adapter_unavailable")
