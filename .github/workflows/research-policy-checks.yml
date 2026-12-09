@@ -1,7 +1,7 @@
 name: Research policy checks
 on:
   push:
-    branches: [feat/workspace-research-policy-v2, feat/multi-cli-router-v23, feat/adaptive-scheduler-v3, main]
+    branches: [feat/workspace-research-policy-v2, feat/multi-cli-router-v23, feat/adaptive-scheduler-v3, feat/event-driven-orchestration-v25, main]
   pull_request:
     paths:
       - "ai-control-plane-mcp/**"

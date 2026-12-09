@@ -60,3 +60,44 @@ La unidad de delegación es un lote completo e inmutable. El chat envía batch_s
 Se usa el plugin existente, con cinco herramientas nuevas opt-in. Si el chat no reconoce la revisión después del plazo de gracia, un acompañante local no elevado puede abrir únicamente la URL exacta registrada y mostrar el mensaje preparado. El envío experimental automático requiere perfil de navegador dedicado con sesión iniciada manualmente y confirmación local; comprueba controles visibles, hace como máximo un intento y no reintenta si es incierto. No se ha cualificado con un chat real. No se extraen respuestas, cookies ni credenciales; no se eluden restricciones de la plataforma. La ausencia de ACK no prueba que el mensaje anterior haya fallado. El usuario debe verificar cuando el envío resulte incierto.
 
 Las pruebas locales usan procesos reales de fixture, no inferencia nativa Forge/Pax ni una conversación real de ChatGPT. El MCP 2.4.8 activo y su GO se conservan; no se ha activado este candidato en el servidor operativo. El monitor compacto anterior permanece disponible y no requiere migrar la cola.
+
+## Local upgrade runbook / Procedimiento local de actualización
+
+Candidate upgrade is gated by exact successful six-job CI and the original qualified v248 baseline. It does not terminate a process, overwrite an existing batch ledger or start a browser. Initial deployment is limited to `test`; all existing workspace registrations remain unchanged. Create two disposable **normal ChatGPT** conversations and copy their exact URLs from the address bar after a first harmless message. Use local Administrator PowerShell for the upgrade, not a remote MCP shell. Stop new submissions and close only the idle ACP worker and its tunnel from their local consoles after verifying running=0, pending=0. Do not stop any other project or use indiscriminate process termination.
+
+```powershell
+$Repo = 'D:\works\ai-control-plane\acp-event-driven-v25'
+git -C $Repo pull --ff-only origin feat/event-driven-orchestration-v25
+if ($LASTEXITCODE -ne 0) { throw 'Git update failed' }
+$Upgrade = Join-Path $Repo 'ai-control-plane-mcp\cli-autonomy\Update-ACP-NormalBatch.py'
+$ChatA = Read-Host 'Exact URL of normal test chat A'
+$ChatB = Read-Host 'Exact URL of normal test chat B'
+python -B $Upgrade --chat-url $ChatA --chat-url $ChatB
+if ($LASTEXITCODE -ne 0) { throw 'Preflight failed; do not apply' }
+# Only after local idle-worker/tunnel shutdown:
+python -B $Upgrade --apply --chat-url $ChatA --chat-url $ChatB
+if ($LASTEXITCODE -ne 0) { throw 'Upgrade failed; inspect output before starting services' }
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 54 -Elevated
+```
+
+Type `ACP_NORMAL_BATCH_INSTALL` when requested. Require INSTALL PASS and fresh MCP_DISCOVERY_PASS: 54. The installer keeps a private consistent DB backup and preserves live jobs, grants and selection. If probe fails, it restores only the changed code/config (never the old DB). A stopped tunnel means the remote assistant cannot restart it; complete the OneShot locally. Refresh the existing ai-control-plane plugin and open/reopen the normal test conversations. Require all five batch tools in actual ChatGPT discovery. No extra plugin.
+
+Then use **non-admin** PowerShell for the optional visible browser qualification. This installation is a candidate; stop if provider, login, UI or platform policy prevents the test. Do not bypass a challenge, usage limit or access restriction.
+
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+$Profile = Join-Path $HOME 'ACP-Chat-Resume-Profile'
+python -m pip install playwright
+if ($LASTEXITCODE -ne 0) { throw 'Playwright install failed' }
+python -m playwright install chromium
+if ($LASTEXITCODE -ne 0) { throw 'Chromium install failed' }
+New-Item -ItemType Directory -Force -Path $Profile | Out-Null
+python -B "$Base\normal_chat_resume.py" --config "$Base\config.json" --prepare-profile --profile $Profile
+python -B "$Base\normal_chat_resume.py" --config "$Base\config.json" --try-send --profile $Profile
+```
+
+Sign in manually in the dedicated browser in prepare mode, then press Enter in the terminal to close preparation. Enter ENABLE_ACP_CHAT_SEND at the second command. Leave the terminal and visible browser running while testing. Closing either can stop the experimental route; no automatic retry. Omitting --try-send and --profile starts the safer manual-send reminder mode instead. The dedicated browser is kept open across attempts. An attempted send is not delivery confirmation. A batch ACK is required, and the real normal-chat continuation must be observed. No background signup/login or browser profile copying.
+
+Acceptance: chat A uses batch_submit to delegate two harmless exact-response jobs in test, with a dependency to separate completion times, and stops without waiting or ACKing. Chat B uses a separate batch and unique idempotency key. Verify no reminder before each full batch terminal state; one reminder per batch after grace period; correct origin chat, all paginated results, explicit ACK, no duplicated job or message, and a harmless follow-on batch from the same chat without user prompt for the automatic-route gate. Verify a reconnect and restart preserve original batch IDs. Do not reuse the previous fixtures' IDs. If the browser route is not permitted or does not work, report NO_GO for automatic normal-chat continuation; manual reminder mode is a separate lesser scope.
+
+**Español:** ejecuta la primera sección desde PowerShell administrador con las dos URL reales de chats normales de prueba. El preflight no modifica nada y exige CI 6/6. Detén localmente solo el worker y túnel propios cuando la cola esté vacía; ejecuta --apply, confirma ACP_NORMAL_BATCH_INSTALL y arranca con 54 herramientas. Refresca el plugin existente. En PowerShell normal instala Playwright, prepara el perfil dedicado, inicia sesión tú mismo y activa el acompañante con ENABLE_ACP_CHAT_SEND. Mantén la ventana y terminal abiertas. Verifica ambos chats de prueba de manera independiente, con dos trabajos por lote, sin avisos parciales ni duplicados, recuperación de todos los resultados, ACK y siguiente lote automático. Si no se puede demostrar la reactivación, no declarar GO automático. No se amplía aún el allowlist a proyectos reales.

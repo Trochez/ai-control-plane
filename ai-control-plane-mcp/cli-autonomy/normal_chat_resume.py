@@ -45,7 +45,9 @@ def remind(item):
     root.mainloop()
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--config",required=True);p.add_argument("--once",action="store_true");p.add_argument("--try-send",action="store_true");p.add_argument("--profile",type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--config",required=True);p.add_argument("--once",action="store_true")
+    mode=p.add_mutually_exclusive_group();mode.add_argument("--try-send",action="store_true");mode.add_argument("--prepare-profile",action="store_true")
+    p.add_argument("--profile",type=Path);a=p.parse_args()
     if not os.isatty(0):raise SystemExit("Local interactive terminal required")
     if os.name=="nt":
         import ctypes
@@ -54,16 +56,24 @@ def main():
     import bridge
     cfg=Path(a.config).resolve(strict=True)
     q=bridge.Queue(bridge.load(cfg));n=Normal(q)
-    if a.try_send:
-        # Explicit local opt-in, distinct user-created profile. Manual sign-in.
-        # No access to default browser profile, credentials or browser debugging ports.
+    if a.try_send or a.prepare_profile:
         if not a.profile or not n.urls:raise SystemExit("Dedicated profile and locally allowlisted chats required")
         profile=a.profile.resolve(strict=True)
-        if profile.name!="ACP-Chat-Resume-Profile" or profile.parent!=Path.home().resolve():raise SystemExit("Use dedicated ~/ACP-Chat-Resume-Profile only")
-        if input("Experimental visible one-attempt send; type ENABLE_ACP_CHAT_SEND: ")!="ENABLE_ACP_CHAT_SEND":raise SystemExit("Not enabled")
+        if profile.name!="ACP-Chat-Resume-Profile" or profile.parent!=Path.home().resolve() or a.profile.is_symlink():raise SystemExit("Use dedicated ~/ACP-Chat-Resume-Profile only")
         from playwright.sync_api import sync_playwright
-    def loop():
-        # Re-read policy before each reminder. Any change requires local restart.
+    if a.prepare_profile:
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch_persistent_context(str(profile),headless=False)
+            try:
+                page=browser.pages[0] if browser.pages else browser.new_page()
+                page.goto("https://chatgpt.com/",wait_until="domcontentloaded",timeout=30000)
+                input("Sign in manually in this dedicated browser; then press Enter here to close it. ")
+            finally:browser.close()
+        return
+    if a.try_send:
+        if a.once:raise SystemExit("Keep the companion running; --once would close the browser during continuation")
+        if input("Experimental visible one-attempt send; type ENABLE_ACP_CHAT_SEND: ")!="ENABLE_ACP_CHAT_SEND":raise SystemExit("Not enabled")
+    def loop(browser=None):
         while True:
             if bridge.immutable_config(bridge.load(cfg))!=bridge.immutable_config(q.c):raise SystemExit("Policy changed; restart locally")
             n.tick();item=n.claim_browser()
@@ -72,31 +82,37 @@ def main():
                 try:
                     if not n.browser_pending(item["batch_id"]):
                         n.browser_finish(item["batch_id"],"UNCONFIRMED")
+                        if a.once:return
                         continue
-                    if not a.try_send:
+                    if browser is None:
                         state="OPENED" if webbrowser.open(item["url"],new=2) else "FAILED"
                         n.browser_finish(item["batch_id"],state)
                         remind(item)
                     else:
-                        # Visible, dedicated browser. No stealth or automatic auth.
-                        # Leave uncertainty for review if browser navigation or click fails.
                         state="UNCONFIRMED"
-                        with sync_playwright() as pw:
-                            browser=pw.chromium.launch_persistent_context(str(profile),headless=False)
-                            try:
-                                page=browser.pages[0] if browser.pages else browser.new_page()
-                                page.goto(item["url"],wait_until="domcontentloaded",timeout=15000)
-                                page.locator("#prompt-textarea").wait_for(state="visible",timeout=10000)
-                                state=attempt(page,item["url"],item["message"],lambda:n.browser_pending(item["batch_id"]))
-                                if state=="SEND_ATTEMPTED":
-                                    # Allow the visible submission to settle; not a delivery receipt.
-                                    page.wait_for_timeout(5000)
-                            finally:browser.close()
+                        # Keep this visible browser alive throughout the companion,
+                        # so a send does not immediately destroy the ongoing turn.
+                        pages=[p for p in browser.pages if exact_page(p,item["url"])]
+                        if len(pages)<=1:
+                            page=pages[0] if pages else browser.new_page()
+                            if not pages:page.goto(item["url"],wait_until="domcontentloaded",timeout=15000)
+                            page.locator("#prompt-textarea").wait_for(state="visible",timeout=10000)
+                            state=attempt(page,item["url"],item["message"],lambda:n.browser_pending(item["batch_id"]))
                         n.browser_finish(item["batch_id"],state)
                 except Exception:
                     n.browser_finish(item["batch_id"],state)
+                print("ACP_BATCH_REMINDER",item["batch_id"],state,flush=True)
             if a.once:return
-            time.sleep(2)
-    try:loop()
+            if browser is None:time.sleep(2)
+            else:
+                if not browser.pages:raise SystemExit("Dedicated browser closed; restart locally if desired")
+                browser.pages[0].wait_for_timeout(2000)
+    try:
+        if a.try_send:
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch_persistent_context(str(profile),headless=False)
+                try:loop(browser)
+                finally:browser.close()
+        else:loop()
     except KeyboardInterrupt:return
 if __name__=="__main__":main()
