@@ -58,6 +58,8 @@ def load(path):
     recovery_controller.enabled(c)
     progress_plan.workspaces(c)
     provider_groups.parse(c)
+    import normal_batches
+    normal_batches.policy(c)
     argv_check(c["legacy_argv"])
     state.mkdir(parents=True,exist_ok=True)
     c["state_dir"]=str(state); c["workspaces"]={k:str(v) for k,v in roots.items()}; c["_config_path"]=str(config)
@@ -582,11 +584,13 @@ class Legacy:
 RECOVERY_TOOL=spec("agent_submit_recoverable","Queue fixed transactional hash receipts in locally enabled test workspace; no CLI, network or arbitrary commands",{"total":{"type":"integer","minimum":1,"maximum":128},"input_sha256":S,"idempotency_key":S},("total","input_sha256","idempotency_key"),False)
 def dispatch(q,legacy,r):
     m=r.get("method"); params=r.get("params",{}); name=params.get("name")
+    import normal_batches
+    batch_enabled=normal_batches.policy(q.c) is not None
     if m=="tools/list":
         res=legacy.call(r)
         if "result" in res:
             if res["result"].get("nextCursor"): raise ValueError("Legacy paginated list unsupported")
-            exposed=TOOLS+([RECOVERY_TOOL] if recovery_controller.enabled(q.c) else [])
+            exposed=TOOLS+([RECOVERY_TOOL] if recovery_controller.enabled(q.c) else [])+(normal_batches.TOOLS if batch_enabled else [])
             if set(t["name"] for t in res["result"]["tools"]) & set(t["name"] for t in exposed): raise ValueError("Tool name collision")
             res["result"]["tools"]+=exposed
         return res
@@ -601,6 +605,11 @@ def dispatch(q,legacy,r):
               "research_monitor":lambda workspace:research_policy.resource_snapshot(q.c,workspace),
               "research_capabilities":lambda:{"grants":research_policy.grants(q.c),"prefer":["research_log_tail","research_checkpoint_status","research_monitor","research_wsl_log_tail","research_wsl_checkpoint","research_wsl_resources","research_read","research_write","list_files","read_file","system_snapshot","job_status","job_log"],"optional_wsl":["research_wsl_offline_run","research_wsl_download"],"requirements":"WSL tools require current gateway, local scoped grants and locally qualified fixed offline profiles","unsupported":["arbitrary_python","durable_long_running_training"],"artifact_export":"bounded opaque file, private gateway state","legacy_fallback":"explicit local approval only; never auto-fallback"}}
     handlers["agent_submit_recoverable"]=lambda total,input_sha256,idempotency_key:recovery_controller.submit(q,total,input_sha256,idempotency_key)
+    if m=="tools/call" and batch_enabled and name in {t["name"] for t in normal_batches.TOOLS}:
+        try:
+            data=normal_batches.Normal(q).handlers()[name](**params.get("arguments",{}));result={"content":[{"type":"text","text":js(data)}]}
+        except (ValueError,TypeError,KeyError):result={"isError":True,"content":[{"type":"text","text":"Batch request rejected: check membership, policy, arguments or completion."}]}
+        return {"jsonrpc":"2.0","id":r.get("id"),"result":result}
     if m=="tools/call" and name in handlers:
         try:
             data=handlers[name](**params.get("arguments",{})); result={"content":[{"type":"text","text":js(data)}]}

@@ -1,0 +1,62 @@
+# ACP 2.5 — normal ChatGPT chat / ChatGPT normal
+
+**Status: isolated candidate, not deployed.** This supersedes the Work-only GO target in EVENT-DRIVEN-V25.md for this owner. Existing Windows GO-CORE 2.4.8-rc1 remains unchanged. No new plugin or HTTP tunnel is required for the new STDIO tools. Keep the current MCP connection and credentials; after a reviewed deployment, refresh discovery on the existing plugin. This change does not establish an official asynchronous wake-up API for normal ChatGPT chats.
+
+## Fixed workflow
+
+1. In a normal chat, collect all intended delegated jobs into one graph. Invoke batch_submit with one unique idempotency key and complete nodes. Optional origin_url is the exact user-provided existing chat URL (not a shared link). Do not infer it from a title, a job ID or a different chat. Never attach unrelated previously submitted jobs. The immutable graph is a single delegation cycle; later cycles have new IDs.
+2. Use batch_wait(batch_id,wait_seconds=15) while the turn is active; nominal maximum 20 seconds (storage contention and transport deadlines can differ). If pending, call again with the same ID, not batch_submit again. The server does not force ChatGPT to keep calling forever. Normal chat may stop before the work completes.
+3. Only after COMPLETE, read every page of batch_results, starting index=0,offset=0; follow next until null. Reassemble each result_json_fragment, verify the result digest and independently validate artifacts/tests. Call batch_ack with the exact batch_id,event_id,result_digest once results have been reviewed. This is an explicit client acknowledgement, not a platform delivery receipt. Then delegate another batch only if required. No partial result messages, no per-job notifications.
+4. The persistent ledger records membership, graph request, immutable final snapshot, receipt and reminder claim. A reconnect can recover the same graph with its original idempotency key; never duplicate job submission. If a crash happens between graph commit and membership seal, a locally running companion can recover only the stored intent. Failed/cancelled jobs are included when their outcome is known. INTERRUPTED/TIMED_OUT and unresolved reservations remain held for reconciliation, not falsely reported as all done.
+
+## Existing plugin integration / Integración
+
+Five optional tools: batch_submit, batch_status, batch_wait, batch_results, batch_ack. The normal_batches policy is absent/off by default; old tools remain unchanged. On a reviewed installation with 49 existing tools expect 54 after opt-in, or 55 with separately enabled experimental fixed recovery. Actual count depends on the legacy gateway. The candidate still uses compatible v248 worker contracts/schema 8; it is not a new stable worker release.
+
+Example private local configuration fragment (do not blindly edit existing config, and do not expose this file via a workspace):
+```json
+{
+  "normal_batches": {
+    "workspaces": ["test"],
+    "browser_chats": [],
+    "browser_delay_seconds": 120
+  }
+}
+```
+Set the allowlist explicitly. To enable a browser fallback for an exact conversation, locally add its canonical https://chatgpt.com/c/UUID or https://chatgpt.com/g/g-.../c/UUID URL to browser_chats and supply that same origin_url at dispatch. Query strings, fragments, other hosts, arbitrary commands and unknown paths are rejected. The STDIO transport authenticates the plugin/account, not an individual chat; the supplied URL is an explicit routing locator, not cryptographic chat identity. Keep batch IDs private to their originating conversation. Do not use this as a multi-tenant security boundary.
+
+Before deploying: require exact CI, empty active/queued jobs, verified backups of code/config and consistent SQLite state; review the new modules and install atomically, restart affected services locally, refresh the same plugin, run test-only acceptance. Do not stop the active tunnel remotely or overwrite the existing approved config from an agent. Requalification is required if changing policy. No replacement plugin, public HTTP listener, Work or Dots required for STDIO batch mode.
+
+## Browser fallback / Respaldo navegador
+
+A local non-elevated interactive companion periodically reconciles durable batches and checks for absent review acknowledgement after a locally configured grace period (minimum 60 s). Only a complete sealed batch with a registered exact chat URL can claim a reminder. Claims are persisted before UI actions, so process crashes or uncertain sends do not trigger automatic repetition. A late ACK is checked again before UI actions; an already in-flight click cannot be unsent. No unrelated conversation is opened. No browser action for unregistered chats or missing origin URL.
+
+After installation and explicit local policy setup, run from a **normal interactive PowerShell** (not administrator):
+```powershell
+$Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+python "$Base\normal_chat_resume.py" --config "$Base\config.json"
+```
+Default opens the existing exact chat in the normal browser and displays a copyable reminder. The user sends it; OPENED is not delivered. It sends only a batch ID and event ID reminder, never full job outputs or secrets through browser text. The chat reads all results through MCP. If the local browser is unavailable, no claim of delivery is made. This process must be running in the user's interactive session; no unattended boot/login registration.
+
+Experimental `--try-send --profile "$HOME\ACP-Chat-Resume-Profile"` adds a one-attempt visible Playwright browser send. This is **not qualified on real ChatGPT** and is not the default. For a future authorized isolated test, install Playwright via official distribution, use a separate user-created profile, sign in manually, and explicitly confirm ENABLE_ACP_CHAT_SEND in the local terminal. Never copy or access authentication cookies, use private endpoints, automate login, bypass access restrictions, CAPTCHA or rate limits. It validates the exact allowed chat URL, refuses an existing draft or active-generation control, fills only the visible composer and clicks one visible enabled send button once. Missing/changed UI, login or uncertainty stops the attempt. No assistant-output extraction. SEND_ATTEMPTED is not a confirmed delivery; only batch_ack indicates explicit client review. There is no automatic retry after uncertainty; review manually. Browser mode is experimental and may cease working if the UI or platform policy changes. Do not use it to bypass limitations or usage limits. Official product terms: https://openai.com/policies/terms-of-use/ .
+
+## Finite acceptance / GO-NORMAL-BATCH
+
+| Gate | Result |
+|---|---|
+| N01 immutable all-job barrier, no partial results | PASS local tests |
+| N02 real STDIO bridge, worker, disconnect/reconnect, same graph, zero duplicate jobs | PASS isolated fixture |
+| N03 durable explicit review ACK and one reminder claim | PASS local tests |
+| N04 browser exact-target/empty-composer/no-active-turn guards | PASS mock only; real browser/chat pending |
+| N05 existing plugin discovery and normal chat real round trip, automatic next turn through qualified route or explicit user send | PENDING |
+| N06 full regression, exact CI, deployment preserving existing GO | PENDING final CI and installation |
+
+No claim that ordinary ChatGPT chats support server-pushed MCP Events. OpenAI's official documentation scopes MCP Events to Work and Dots: https://developers.openai.com/plugins/build/mcp-events . Plugin UI follow-up message APIs may offer an in-chat alternative while the component is available, but do not establish a durable background wake-up guarantee. No mandatory Work mode or second plugin. Do not mark GO until the actual normal-chat integration is verified.
+
+## Español
+
+La unidad de delegación es un lote completo e inmutable. El chat envía batch_submit, conserva batch_id y consulta batch_wait en intervalos acotados. Cuando todos los resultados son terminales conocidos, recupera todas las páginas de batch_results, valida y reconoce mediante batch_ack antes de decidir el siguiente lote. No se envían resultados uno por uno. Si se corta el MCP, el lote persiste; no repetir los trabajos. Un bloqueo de efectos inciertos no se confunde con finalización segura.
+
+Se usa el plugin existente, con cinco herramientas nuevas opt-in. Si el chat no reconoce la revisión después del plazo de gracia, un acompañante local no elevado puede abrir únicamente la URL exacta registrada y mostrar el mensaje preparado. El envío experimental automático requiere perfil de navegador dedicado con sesión iniciada manualmente y confirmación local; comprueba controles visibles, hace como máximo un intento y no reintenta si es incierto. No se ha cualificado con un chat real. No se extraen respuestas, cookies ni credenciales; no se eluden restricciones de la plataforma. La ausencia de ACK no prueba que el mensaje anterior haya fallado. El usuario debe verificar cuando el envío resulte incierto.
+
+Las pruebas locales usan procesos reales de fixture, no inferencia nativa Forge/Pax ni una conversación real de ChatGPT. El MCP 2.4.8 activo y su GO se conservan; no se ha activado este candidato en el servidor operativo. El monitor compacto anterior permanece disponible y no requiere migrar la cola.

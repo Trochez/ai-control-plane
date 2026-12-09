@@ -1,5 +1,7 @@
 # ACP 2.5 — event-driven delegation / Delegación reactiva
 
+> **Scope update:** the owner requires ordinary ChatGPT chat only. [NORMAL-CHAT-BATCH-V25.md](NORMAL-CHAT-BATCH-V25.md) supersedes the Work-dependent target for this owner. The HTTP/webhook companion is retained as an optional historical candidate, not a required new plugin.
+
 Status: **candidate, not deployed**. The qualified ACP 2.4.8-rc1 installation, existing plugin and all other projects remain unchanged. Reference baseline: 93dc6497ed7ecdac94ccc02d815a678ca116a1d0. The initial scope is an independently testable, single-principal, test-workspace-only companion, not a new stable release.
 
 ## Priority 1: one notification only after the whole delegation batch
