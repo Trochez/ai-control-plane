@@ -31,3 +31,6 @@ Python 3.12.10; tunnel executable, profile and runtime key presence verified wit
 ## Español
 
 El arranque conserva el mismo usuario de Windows, configuración, clave existente (sin mostrarla), base SQLite y sesiones. Antes de reiniciar, exige cola vacía, respaldos consistentes, integridad y evidencia de identidades; no reconocer trabajos inciertos automáticamente. Tras un reinicio autorizado, abrir PowerShell local como administrador y ejecutar el OneShot anterior; validar descubrimiento fresco, heartbeat, un solo worker/túnel, CLI preferido y grants vigentes. Realizar pruebas nuevas inocuas por adaptador y verificar persistencia de IDs y estado. El monitor se abre por separado. No se garantiza inicio automático sin inicio de sesión; BOOT-02 sigue pendiente.
+
+## Actual post-reboot qualification — 2026-12-08
+The owner rebooted Windows; observed OS boot 2026-12-09T04:00:11.500Z. Fresh worker and proxy v2.4.8-rc1, PID32344 elevated, one tunnel, fresh49, config and previous records preserved, Forge fresh/resume and private selected Pax smoke PASS. The 8-gate GO-CORE acceptance record is ../../GO-CORE-ACCEPTANCE.md. This does not assert unattended startup registration or live destructive restore. BOOT-02 is qualified for the finite Windows operational scope.
