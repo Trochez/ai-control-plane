@@ -11,3 +11,6 @@ Optional locally declared `"provider_groups": {"shared":{"limit":2,"adapters":["
 
 ## Español
 Progreso automático opt-in por trabajo o workspace para nuevos envíos. El denominador procede de un plan declarado por la carga y no equivale a verificación semántica. Presupuestos de concurrencia compartidos opcionales entre adaptadores y recarga de política del scheduler con rechazo de cambios incompatibles. Mantener configuración existente, no ampliar permisos ni habilitar recuperación de agentes arbitrarios.
+
+## ETA-03 and ROL-01
+The monitor and API display matched retrospective coverage and sample count at predetermined elapsed landmarks (not prospective confidence), bounded by cache and query budget. Real history: 13 measurable successful jobs, zero scoreable forecasts; precision remains unqualified. The isolated rollback script `accept_rollback_v248.py --old <v247 source>` passed, preserving 3 job/session IDs, terminal states and plan metadata across schema7→8 and old code readback. Drain and reconcile all jobs before any live rollback; old workers do not enforce new feature policy. Live rollback and reboot remain separate gates.

@@ -27,4 +27,25 @@ class TestCalibration(unittest.TestCase):
         a=r["models"]["exact_prompt_at_60s"]
         self.assertEqual(a["finished_before_landmark"],10)
         self.assertEqual(a["eligible"],0)
+    def test_quality_same_cohort_and_no_future_rows(self):
+        import sqlite3
+        from eta_calibration import quality
+        with sqlite3.connect(":memory:") as d:
+            d.row_factory=sqlite3.Row
+            d.executescript("CREATE TABLE jobs(id TEXT,workspace TEXT,adapter TEXT,status TEXT,prompt TEXT,finished REAL);CREATE TABLE job_watchdog(job TEXT,started REAL);")
+            d.execute("INSERT INTO jobs VALUES('active','w','forge','RUNNING','p',NULL)")
+            for i in range(30):
+                key=str(i);start=i*500
+                d.execute("INSERT INTO jobs VALUES(?, 'w','forge','SUCCEEDED','p',?)",(key,start+400))
+                d.execute("INSERT INTO job_watchdog VALUES(?,?)",(key,start))
+            d.execute("INSERT INTO jobs VALUES('future','w','forge','SUCCEEDED','p',99999)")
+            d.execute("INSERT INTO job_watchdog VALUES('future',99000)")
+            j={"id":"active","workspace":"w","adapter":"forge","eta":(99,10,100,5),"eta_basis":"mismo prompt/workspace/CLI","started":15000}
+            r=quality(d,j,15320)
+            self.assertEqual(r["landmark_seconds"],300)
+            self.assertEqual(r["predictions"],25)
+            self.assertEqual(r["empirical_coverage"],1)
+            self.assertFalse(r["prospectively_calibrated"])
+            j["eta_basis"]="checkpoint equivalente + mismo prompt/workspace/CLI"
+            self.assertIsNone(quality(d,j,15320))
 if __name__=="__main__":unittest.main()

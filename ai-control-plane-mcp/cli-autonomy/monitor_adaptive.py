@@ -240,12 +240,19 @@ def snapshot(path,now,tracked=(),job_id=None,workspace=None,graph_id=None):
         if graph_id and graphs:gids.add(graph_id)
         gs={g:graph_snapshot(d,g,now,tab) for g in sorted(gids)} if graphs else {}
         gs={k:v for k,v in gs.items() if v}
+        calibration_budget=4
         for j in selected:
-            j["eta"]=None;j["eta_basis"]=None
+            j["eta"]=None;j["eta_basis"]=None;j["eta_quality"]=None
             if j["status"]=="RUNNING":
                 j["eta"]=checkpoint_eta(d,j,now,tab);j["eta_basis"]="checkpoint equivalente + mismo prompt/workspace/CLI"
                 if j["eta"] is None:j["eta"]=historical(d,j,now,tab,True);j["eta_basis"]="mismo prompt/workspace/CLI"
                 if j["eta"] is None:j["eta"]=historical(d,j,now,tab,False);j["eta_basis"]="mismo workspace/CLI; tareas no equivalentes"
+            if j["eta"] and calibration_budget>0:
+                try:
+                    from eta_calibration import quality
+                    j["eta_quality"]=quality(d,j,now)
+                    if j["eta_quality"]:calibration_budget-=1
+                except (sqlite3.Error,ValueError,TypeError,KeyError,ImportError):pass
             j["deps"]=[]
             if graphs:
                 j["deps"]=[dict(r) for r in d.execute("""SELECT e.prerequisite,p.status,n.name FROM acp_graph_edges e LEFT JOIN jobs p ON p.id=e.prerequisite LEFT JOIN acp_graph_nodes n ON n.job_id=e.prerequisite WHERE e.job_id=? AND (p.status IS NULL OR p.status!='SUCCEEDED')""",(j["id"],))]
@@ -399,7 +406,12 @@ def render(s,c,now,previous,details=False,job_id=None):
             elif not u and not j["graph_id"]:
                 a.append("  Actividad CLI: N/D (sin telemetria nativa observable)")
             if not ue:
-                if j["eta"]:a.append("  ETA historico: "+fmt_eta(j["eta"],now)+f" | baja confianza n={j['eta'][3]}, {j['eta_basis']}")
+                if j["eta"]:
+                    a.append("  ETA historico: "+fmt_eta(j["eta"],now)+f" | baja confianza n={j['eta'][3]}, {j['eta_basis']}")
+                    quality=j.get("eta_quality")
+                    if quality:
+                        n=quality["predictions"];coverage=quality["empirical_coverage"]
+                        a.append(f"  Backtest retrospectivo a {quality['landmark_seconds']}s: n={n}, cobertura observada "+(f"{100*coverage:.1f}%" if coverage is not None else "N/D")+" | "+("muestra insuficiente" if n<20 else "no garantia prospectiva"))
                 else:a.append("  ETA: N/D (duracion comparable insuficiente)")
             if proc:
                 a.append(f"  PID {proc['pid']} | hijos SO {len(proc['members'])-1} | RSS {proc['rss']/2**20:.1f} MiB | conexiones {proc['net'] if proc['net'] is not None else 'N/D'}")

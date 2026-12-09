@@ -23,13 +23,13 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | QUO-04 | QUO-02,QUO-03 | Real provider/GPU qualification | Actual device limits; no guessed remote quota | PENDING |
 | ETA-01 | — | Chronological held-out ETA scoring | No future leakage; coverage/MAE/sample counts | DONE: chronological scoring tests PASS; deployed |
 | ETA-02 | ETA-01 | Read-only historical calibration report | Actual historical groups, insufficient samples marked | DONE: actual read-only report, 10 measured jobs, 0 scoreable forecasts; no precision claim |
-| ETA-03 | ETA-02 | Integrate calibrated confidence | Refuse unsupported precision, distinguish empirical range | PENDING |
+| ETA-03 | ETA-02 | Integrate calibrated confidence | Refuse unsupported precision, distinguish empirical range | PARTIAL: retrospective matching-cohort quality shown at fixed landmarks; no prospective calibration; 13 real durations, zero scoreable forecasts |
 | ETA-04 | ETA-03 | Queue/dependency ETA under measured contention | Compare forecasts with outcomes | PENDING |
 | REUSE-01 | REC-02,ISO-05 | Explicit reusable output identity | Immutable input/output and authorized scope | PENDING |
 | REUSE-02 | REUSE-01 | Opt-in transactional reuse | Stale/modified artifacts rejected, no hidden replay | PENDING |
 | BOOT-01 | — | Document exact boot prerequisites | No live reboot during active work | PENDING |
 | BOOT-02 | BOOT-01 | Actual fresh Windows boot acceptance | Owner-approved reboot; preference/grants/queue persist | PENDING |
-| ROL-01 | — | Isolated rollback across latest schema | Older code reads DB, IDs/records preserved | PENDING |
+| ROL-01 | — | Isolated rollback across latest schema | Older code reads DB, IDs/records preserved | DONE: schema7→8 and v247 code readback PASS, 3 jobs/sessions and plan metadata preserved; no live rollback |
 | ROL-02 | ROL-01 | Guarded maintenance rollback qualification | No active jobs, verified backup and restart | PENDING |
 | CFG-01 | — | Validate local policy reload semantics | Invalid update fails closed; active work unaffected | CANDIDATE: malformed and immutable drift deny claims; active job preserved |
 | CFG-02 | CFG-01 | Atomic complete reload scope | No unsafe config drift; requires restart for incompatible changes | PARTIAL: worker scheduler policy snapshot reload; coordinated proxy restart required for other changes |
@@ -38,7 +38,7 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | MON-01 | — | Cross-platform terminal/layout test | No historical cards; changed rows only; narrow terminal | PENDING |
 | MON-02 | MON-01 | Real Linux/macOS interactive qualification | Explicit unsupported cases | PENDING |
 | MON-03 | MON-01 | Native plan or explicit workload total instrumentation | Verified denominator, monotonic scoped units and no fabricated global percent; preserve original job prompt semantics | CANDIDATE: opt-in job plan reporter, fixed denominator, worker fixture PASS; native Forge/Pax acceptance pending |
-| MON-04 | MON-03 | Native Forge/Pax plan reporting acceptance | Real jobs with declared total; exact output and no tool restriction preserved | PENDING |
+| MON-04 | MON-03 | Native Forge/Pax plan reporting acceptance | Real jobs with declared total; exact output and no tool restriction preserved | PARTIAL: bounded isolated Forge attempt timed out at 35s; longer qualified attempt and Pax pending |
 | DOC-01 | all feature gates | Consolidated EN/ES instructions | Install/start/monitor/stop/recovery/rollback, limitations | PENDING |
 | QA-01 | feature gates | Windows/Linux regression and CI | Exact SHA and pass/fail/skip | PENDING |
 | QA-02 | QA-01,BOOT-02,ROL-02 | End-to-end maintenance acceptance | Fresh proxy, native adapters, queue integrity | PENDING |
@@ -64,3 +64,8 @@ PR6 merged at 0b025bccea100dcd37b0c6a2d9050b17dcb06173, exact tree same as quali
 
 ## V248 candidate
 MON-03, CFG-01/02, QUO-01/02 code and tests implemented. Windows 148/148 PASS before final defensive exception and old-proxy compatibility guards; final regression required. No live changes. See ADAPTIVE-V248.md. No actual upstream model quota or semantic progress implied.
+
+## ETA03 and ROL01 evidence
+Matching cohort backtest uses 0/60/300/900/1800/3600s predetermined landmarks, at most 512 durations per cohort, cache bounded 64/30s, 4 evaluations/frame; shows historical coverage/MAE and never promises prospective calibration. Real report: 13 successful measured jobs, zero scoreable forecasts. Focused 21/21 PASS. Isolated rollback v247→v248→v247 code readback PASS 3 jobs, 3 sessions, plan metadata preserved, backup/current integrity OK. Old worker must not execute pending opted-in progress/recovery jobs or configured group budgets after rollback. Live maintenance rollback still pending.
+
+Native plan acceptance harness `accept_native_plan_v248.py` created. Real isolated Forge attempt reached 35-second test deadline, no qualification; cleanup scoped to isolated worker/children. Harness now accepts configurable bounded limit 10..300s and emits partial counters on timeout. Do not infer native compliance from fixture tests.

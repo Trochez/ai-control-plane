@@ -42,6 +42,7 @@ def snapshot(q,workspace=None):
             row["unmet_dependencies"]=j["deps"]
             row["reported_units"]={k:v for k,v in u.items() if k!="samples"} if u else None
             row["remaining_seconds"]={"central":eta[0],"low":eta[1],"high":eta[2],"samples":eta[3],"basis":"workload_reported_units" if reported else j["eta_basis"],"confidence":"low_uncalibrated"} if eta else None
+            if row["remaining_seconds"] and not reported:row["remaining_seconds"]["retrospective_validation"]=j.get("eta_quality")
             row["stop_request"]=j["stop"] or None
             row["watchdog_diagnostic"]=j["diagnostic"] or None
             if j["status"]=="RUNNING":
