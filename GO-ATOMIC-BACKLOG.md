@@ -4,8 +4,8 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | ID | Dependencies | Deliverable | Acceptance | Status |
 |---|---|---|---|---|
 | ISO-01 | — | Document offline trust boundaries | Explicit host/network/runtime/limits and negative tests | DONE: V245 fixture and docs |
-| ISO-02 | ISO-01 | Define online adapter threat model and profile | Reject unqualified CLI, host paths, secrets and network escape | PENDING |
-| ISO-03 | ISO-02 | Qualify available isolation backend and scoped network | Real positive/negative fixture, fail closed if unavailable | PENDING |
+| ISO-02 | ISO-01 | Define online adapter threat model and profile | Reject unqualified CLI, host paths, secrets and network escape | DONE: online threat model and qualification boundaries documented; no unqualified admission |
+| ISO-03 | ISO-02 | Qualify available isolation backend and scoped network | Real positive/negative fixture, fail closed if unavailable | PARTIAL: WSL unshare available, cgroup root not writable, Docker daemon unavailable; online backend not qualified |
 | ISO-04 | ISO-03 | Transactional isolated job admission | Same workspace concurrent only for qualified profiles | PENDING |
 | ISO-05 | ISO-04 | Explicit result staging/conflict detection | No implicit merge; stale inputs rejected | PENDING |
 | REC-01 | — | Identify recovery contract and immutable evidence | Exact job/session/input/checkpoint identity, no replay unknown | CANDIDATE: immutable identity and external digest contract, Windows/WSL tests PASS |
@@ -19,7 +19,7 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | WD-03 | WD-02 | Surface diagnostic in monitor/API | State and age; old schema compatible | PARTIAL: monitor deployed; snapshot test PASS; remote proxy refresh qualification pending |
 | QUO-01 | — | Operator-declared provider/model group policy | Unknown group explicit; strict parse | PARTIAL: v248 deployed operator-declared adapter budgets, actual model identity/quota not qualified |
 | QUO-02 | QUO-01 | Atomic group reservations | Competing adapters share budget, no oversubscription | DONE: v248 deployed atomic shared adapter budget checks; config default no groups |
-| QUO-03 | — | Per-device GPU metrics and affinity | Unknown device denied, no vendor mandatory | PENDING |
+| QUO-03 | — | Per-device GPU metrics and affinity | Unknown device denied, no vendor mandatory | PARTIAL: per-device inventory real Windows/WSL PASS; strict affinity enforcement still unqualified |
 | QUO-04 | QUO-02,QUO-03 | Real provider/GPU qualification | Actual device limits; no guessed remote quota | PENDING |
 | ETA-01 | — | Chronological held-out ETA scoring | No future leakage; coverage/MAE/sample counts | DONE: chronological scoring tests PASS; deployed |
 | ETA-02 | ETA-01 | Read-only historical calibration report | Actual historical groups, insufficient samples marked | DONE: actual read-only report, 10 measured jobs, 0 scoreable forecasts; no precision claim |
@@ -33,9 +33,9 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | ROL-02 | ROL-01 | Guarded maintenance rollback qualification | No active jobs, verified backup and restart | PENDING |
 | CFG-01 | — | Validate local policy reload semantics | Invalid update fails closed; active work unaffected | DONE: v248 deployed; invalid JSON and immutable drift deny claims; active job preserved |
 | CFG-02 | CFG-01 | Atomic complete reload scope | No unsafe config drift; requires restart for incompatible changes | PARTIAL: worker scheduler policy snapshot reload; coordinated proxy restart required for other changes |
-| ROOT-01 | — | Audit Linux elevated profile | Local opt-in, private config, no remote arbitrary root | PENDING |
-| ROOT-02 | ROOT-01 | Qualify isolated Linux profile | Actual authorized local environment; do not elevate remotely | PENDING |
-| MON-01 | — | Cross-platform terminal/layout test | No historical cards; changed rows only; narrow terminal | CANDIDATE: narrow viewport fix and Windows 15/15 monitor tests PASS; CI/deployment pending |
+| ROOT-01 | — | Audit Linux elevated profile | Local opt-in, private config, no remote arbitrary root | DONE: local root profile audit identifies trust gaps; noninteractive denial and syntax PASS |
+| ROOT-02 | ROOT-01 | Qualify isolated Linux profile | Actual authorized local environment; do not elevate remotely | BLOCKED: root trust/remote-exclusion gaps require reviewed local-only qualification |
+| MON-01 | — | Cross-platform terminal/layout test | No historical cards; changed rows only; narrow terminal | DONE: V7 deployed, narrow-layout tests PASS, exact CI 6/6 |
 | MON-02 | MON-01 | Real Linux/macOS interactive qualification | Explicit unsupported cases | PENDING |
 | MON-03 | MON-01 | Native plan or explicit workload total instrumentation | Verified denominator, monotonic scoped units and no fabricated global percent; preserve original job prompt semantics | PARTIAL: v248 deployed, opt-in fixed denominator fixture PASS; native qualification and fresh proxy pending |
 | MON-04 | MON-03 | Native Forge/Pax plan reporting acceptance | Real jobs with declared total; exact output and no tool restriction preserved | PARTIAL: corrected Pax real PASS 3/3 and no-tools; corrected Forge real completed artifacts but no units, NO_GO |
@@ -78,3 +78,6 @@ Longer isolated Forge attempt completed exit0, exact ACP_PLAN_NATIVE_OK and all 
 
 ## MON04 corrected native requalification (2026-12-08 21:19 onward)
 Corrective commit de190dd38fb2a51994118d9bc4029d8201df5219 CI run 48198491357 6/6 PASS. Actual isolated Forge PID16148 exited: SUCCEEDED/0, all three artifacts and exact response verified, no reported units; NO_GO for native telemetry after explicit command fix. Actual isolated Pax PID35976 exited: SUCCEEDED/0, all three artifacts and exact response verified, 3/3 declared planned_tasks, exact no-tools second job PASS with no reported units. Logs native-plan-248-qualification/corrected-{forge,pax}.out.log. No production job or config change. Do not rerun the identical Forge prompt indefinitely; use explicit graph nodes or an independently verified workload denominator for appropriate tasks. MON-01 fixed narrow-screen pagination; 15/15 Windows monitor tests PASS. BOOT-01 live read-only prerequisites PASS (Python3.12.10, files/profile/runtime key present without export, DB present, six workspaces, one tunnel, elevated v248, Forge preferred); BOOT-02 actual reboot not authorized. New candidate monitor V7 pending CI; existing worker remains v248, proxy v246.
+
+## MON7 deploy and ISO02/QUO03/ROOT01 progress
+CI48213044898 exact commit28051d063510ea6296f53f0030ed55e992d89f4f SUCCESS 6/6. Guarded deployment of corrected progress_plan.py and monitor V7 PASS PID30328→23056 elevated; same bridge/schema8/config, no active/queued jobs interrupted, fresh local 49 tools, V7 --once PASS. Backup adaptive-v248-monitor7-backup-20261208-213524-743f1f65. Per-device GPU inventory Windows and WSL actual same GPU UUID; 17094934528 total bytes, Windows14449377280 free, WSL14402191360 free. No affinity guarantee; no vendor required, unobserved devices unknown. Windows/WSL focused13/13 PASS. Initial test fixture used Linux PCI colon in Windows filename and then unsortable mocks; corrected and retested. ISO02 threat model complete, ISO03 discovery no qualified online backend: WSL UID1001, cgroup2 not writable, bwrap/podman absent, Docker CLI present daemon unavailable. ROOT01 audit documented 4 blocking trust findings; syntax/noninteractive denial PASS, no elevated Linux launch. ROOT02 blocked. No Docker daemon startup, reboot or permission change.
