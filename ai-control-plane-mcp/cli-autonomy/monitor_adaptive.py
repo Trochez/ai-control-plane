@@ -1,4 +1,4 @@
-"""ACP live monitor V6. Read-only, active/queued work, differential terminal redraw."""
+"""ACP live monitor V7. Read-only, active/queued work, differential terminal redraw."""
 from __future__ import annotations
 import argparse, collections, contextlib, datetime as dt, io, json, math, os, re, shutil, sqlite3, statistics, sys, time, textwrap, tempfile, stat
 from pathlib import Path
@@ -323,7 +323,7 @@ def render(s,c,now,previous,details=False,job_id=None):
     rt=json.loads(meta.get("adaptive_runtime","{}"));policy=c.get("adaptive_scheduler",c.get("workers"))
     adaptive=isinstance(policy,dict);target=rt.get("target") if 0<=now-rt.get("observed",0)<15 else None
     running=sum(j["status"]=="RUNNING" for j in global_active);queued=len(global_active)-running
-    header=[f"ACP LIVE V6  |  {stamp(now)}  |  SOLO LECTURA  |  Ctrl+C cierra el monitor",
+    header=[f"ACP LIVE V7  |  {stamp(now)}  |  SOLO LECTURA  |  Ctrl+C cierra el monitor",
       f"Supervisor: {'ACTIVO' if alive else 'NO VERIFICADO'} | v{safe(ident.get('version','N/D'))} | PID {ident.get('pid','N/D')} | heartbeat {elapsed(now-hb if hb else None)}",
       f"Workers activos {running} | En espera {queued} | Maximo fijo: {policy.get('maximum') if adaptive and policy.get('maximum') is not None else 'NINGUNO' if adaptive else policy} | Objetivo: {target if target is not None else 'N/D'}",
       f"CLI activo: {safe(meta.get('active_adapter',c.get('default_adapter','N/D')))} | Preferido: {safe(meta.get('preferred_adapter',c.get('preferred_adapter','N/D')))} | Bloqueos: {len(s['blocked'])}"]
@@ -473,16 +473,23 @@ class StableScreen:
         if self.restore_mode:
             k,h,mode=self.restore_mode;k.SetConsoleMode(h,mode)
 def viewport(header,cards,footer,height,page,now,cycle,width=120):
+    height=max(1,height);columns=max(1,width-1)
     def wrap(lines):
-        return [part for line in lines for part in (textwrap.wrap(safe(line,2000),width=max(10,width-1),subsequent_indent="  ",break_long_words=True,break_on_hyphens=False) or [""])]
-    header=wrap(header);footer=wrap(footer[-2:]);body=[]
+        return [part for line in lines for part in (textwrap.wrap(safe(line,2000),width=columns,subsequent_indent="  " if columns>=5 else "",break_long_words=True,break_on_hyphens=False) or [""])]
+    head=wrap(header);foot=wrap(footer[-2:]);body=[]
     for card in cards:body.extend([""]+wrap(card))
-    available=max(1,height-len(header)-len(footer)-1)
-    # Every line can be seen even if one card exceeds the terminal height.
+    # Small terminals must page header/footer content too; otherwise a long
+    # wrapped header can consume every physical row and hide all active jobs.
+    if len(head)+len(foot)+2>height:
+        body=head+body+foot;head=[];foot=[]
+    if height==1:
+        return [body[((page-1) if page is not None else int(now//cycle))%len(body)] if body else ""]
+    available=max(1,height-len(head)-len(foot)-1)
     pages=max(1,math.ceil(len(body)/available))
     index=(page-1 if page is not None else int(now//cycle))%pages
     note=f"Pagina {index+1}/{pages} | rotacion cada {cycle:g}s" if page is None else f"Pagina {index+1}/{pages} | --page para seleccionar"
-    return header+[note]+body[index*available:(index+1)*available]+footer
+    if len(note)>columns:note=f"{index+1}/{pages}"[:columns]
+    return head+[note]+body[index*available:(index+1)*available]+foot
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument("--once",action="store_true");a.add_argument("--interval",type=float,default=1)
@@ -512,7 +519,7 @@ def main(argv=None):
                 width,height=shutil.get_terminal_size((120,32))
                 lines=viewport(head,cards,foot,height,args.page,now,args.page_seconds,width) if screen.enabled else head+[line for card in cards for line in [""]+card]+foot
             except (sqlite3.Error,OSError,ValueError,KeyError) as ex:
-                width,height=shutil.get_terminal_size((120,32));lines=["ACP LIVE V6 | Lectura temporalmente no disponible: "+type(ex).__name__+" "+safe(ex)]
+                width,height=shutil.get_terminal_size((120,32));lines=["ACP LIVE V7 | Lectura temporalmente no disponible: "+type(ex).__name__+" "+safe(ex)]
             screen.draw(lines,width,height);time.sleep(max(.05,args.interval-(time.monotonic()-t)))
 if __name__=="__main__":
     try:raise SystemExit(main())

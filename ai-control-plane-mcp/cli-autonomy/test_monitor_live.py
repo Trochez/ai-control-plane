@@ -81,6 +81,19 @@ class Tests(unittest.TestCase):
         h=["header"];c=[[str(i) for i in range(20)]];f=[]
         a=m.viewport(h,c,f,6,1,0,8);b=m.viewport(h,c,f,6,2,0,8)
         self.assertLessEqual(len(a),6);self.assertLessEqual(len(b),6);self.assertNotEqual(a,b)
+    def test_narrow_terminal_never_hides_jobs(self):
+        head=["ACP supervisor active with long header","Host resources and worker counts"]
+        cards=[["UNIQUE_JOB_MARKER","Progress 50%","ETA 60s"]]
+        foot=["RECENT_END"]
+        for width,height in ((20,4),(12,3),(5,2),(40,1)):
+            frames=[m.viewport(head,cards,foot,height,p,0,8,width) for p in range(1,100)]
+            self.assertTrue(all(len(f)<=height for f in frames))
+            self.assertTrue(all(len(line)<=width-1 for f in frames for line in f))
+            # The marker may be wrapped; every non-whitespace character must
+            # survive pagination in at least one page sequence.
+            combined="".join("".join(f[1:] if height>1 else f).replace(" ","") for f in frames)
+            self.assertIn("UNIQUE_JOB_MARKER",combined)
+            self.assertIn("RECENT_END",combined)
     def test_critical_dependency_and_workspace(self):
         nodes=[{"id":"a","workspace":"w"},{"id":"b","workspace":"w"},{"id":"c","workspace":"z"}]
         self.assertEqual(m.critical(nodes,{"a":2,"b":4,"c":7},[("c","a")],False),9)
