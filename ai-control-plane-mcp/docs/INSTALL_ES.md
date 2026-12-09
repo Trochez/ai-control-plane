@@ -1,5 +1,29 @@
 # AI Control Plane MCP — Instalación y operación (español)
 
+## Versión Windows cualificada vigente — 2.4.8-rc1 (GO-CORE)
+
+**GO-CORE: PASS (8/8), 8 de diciembre de 2026.** Proxy/worker Windows instalados, esquema 8, monitor V7 y combinación rc3 de 49 herramientas superaron la aceptación real tras reiniciar. Forge preferido localmente, Pax disponible según selección local. Windows 161/161, CI Windows/Linux 6/6, 24 hashes de runtime coincidentes, 100 trabajos previos y 96 sesiones conservados. Código cualificado c3d4e12fad10f6a00a3f26d7a73f572c1c600b51 en feat/adaptive-scheduler-v3 (PR #5); GO operativo, no versión pública estable.
+
+**Empieza aquí:** [Instalación y operación vigentes (español)](WINDOWS_GO_ES.md) · [Current installation and operation (English)](WINDOWS_GO_EN.md) · [Evidencia GO](../../GO-CORE-ACCEPTANCE.md).
+
+En el PC ya cualificado, si ACP no está activo, usa PowerShell local interactivo como administrador:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 49 -Elevated
+```
+
+Monitor de cualquier instalación vigente:
+
+```powershell
+python "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\monitor_adaptive.py" --all --details --interval 1
+```
+
+No es necesario reinstalar. Incluye admisión adaptativa, grafos explícitos de dependencias, diagnóstico watchdog acotado, parada controlada, estado durable, planes de progreso opt-in, telemetría GPU conservadora e informes ETA de solo lectura. Porcentaje/ETA desconocido = N/D. Se aplazan recuperación automática arbitraria, aislamiento online del mismo workspace, afinidad GPU estricta, ETA prospectivo calibrado, cualificación macOS/root y versión pública estable. No uses los actualizadores ni conteos históricos de abajo para v248.
+
+## Referencia histórica — versiones Windows anteriores y gateway base
+
+> Las recetas Windows, ramas, conteos y resultados antiguos se conservan únicamente como referencia histórica. Para v248 usa la guía vigente anterior. Los ejemplos compatibles del gateway base y credenciales siguen siendo útiles; no ejecutes actualizadores antiguos ni ejemplos root como parte de GO-CORE.
+
 ## Forge Full por defecto y elevación opcional del SO (2026-12-08)
 
 ACP ejecuta Forge con el parámetro nativo explícito `--mode bypass` tanto en sesiones nuevas como reanudadas. Forge lo denomina **Full**; `accept-edits` es Auto-edit. Una tarea expresamente de revisión puede conservar la intención independiente `ReadOnlyReview`. No cambia la selección nativa del proveedor ni del modelo. Full elimina las confirmaciones habituales de Forge; úsalo únicamente con instrucciones y espacios de trabajo confiables. Un directorio de trabajo no constituye un sandbox del SO y Full no equivale a elevación.
@@ -23,7 +47,7 @@ Omite `-Elevated` para el arranque normal. El parámetro comprueba el token real
 
 **Gateway root local en Linux/WSL (opcional y separado):** revisa e instala el gateway en una ubicación propiedad de root y no escribible por grupo/otros (por defecto `/opt/acp-mcp/ai-control-plane-mcp`), prepara configuración y estado privados e independientes de root y usa una copia de `Start-ACP-Root.sh` propiedad de root. Consulta la configuración root de abajo para la configuración exacta. No reutilices estado, credenciales o grants de la instancia normal ni conectes el túnel remoto. Se mantienen las aprobaciones exactas y se prohíbe la confianza persistente de comandos arbitrarios para root. El launcher está orientado a Linux/WSL; macOS no ha sido calificado.
 
-**Calificación:** el candidato pasó 28 pruebas del bridge en Windows; Forge instalado reportó `system/init.permissionMode=bypassPermissions` en inicio y reanudación (mock y OmniRoute real), con creación y edición reales de un archivo aislado. Pasaron las verificaciones sintácticas PowerShell y Bash. No se ha validado aún la activación en el worker MCP operativo, un reinicio completo del equipo ni el arranque elevado/root efectivo. GO del candidato no implica GO de producción.
+**Calificación:** el candidato pasó 28 pruebas del bridge en Windows; Forge instalado reportó `system/init.permissionMode=bypassPermissions` en inicio y reanudación (mock y OmniRoute real), con creación y edición reales de un archivo aislado. Pasaron las verificaciones sintácticas PowerShell y Bash. En esa etapa histórica aún no se habían validado activación, reinicio ni elevación; Windows elevado tras reinicio ya está cualificado en GO-CORE, root Linux sigue aplazado. GO del candidato no implica GO de producción.
 
 ### Instancia root local separada: requisitos exactos (Linux/WSL)
 
@@ -45,7 +69,7 @@ Guarda en `/root/.config/acp-mcp-root/config.toml`. Establece de forma privada u
 
 [English](INSTALL_EN.md) · [README original](../README.md) · [Modelo de seguridad](../SECURITY.md)
 
-## Procedimiento Windows Multi-CLI vigente (2.3.0-rc1)
+## Procedimiento Windows Multi-CLI histórico (2.3.0-rc1)
 
 En un PC Windows nuevo, sigue los [requisitos, configuración WSL, CLI nativo y túnel de la guía completa](../../README.es.md#1-prerrequisitos-en-windows-desde-cero-una-vez), luego instala el bridge con el CLI nativo elegido. En instalaciones existentes usa el actualizador exclusivo de Windows de abajo. Las instrucciones del gateway Linux independiente que siguen describen el gateway base original; sus 24 herramientas son un conteo histórico, no el conteo combinado del bridge Multi-CLI.
 

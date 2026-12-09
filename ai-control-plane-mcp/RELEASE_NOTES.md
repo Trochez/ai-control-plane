@@ -1,3 +1,15 @@
+# Windows ACP 2.4.8-rc1 — GO-CORE operational acceptance / Aceptación operativa
+
+**2026-12-08 — PASS 8/8.** Qualified local Windows deployment and actual reboot; proxy/worker v248, schema 8, Monitor V7, 49-tool rc3 gateway combination. Windows161/161, exact-source CI6/6, 24 matching installed files, 100 prior jobs/96 sessions preserved. Forge remote new/resume, locally selected isolated Pax, explicit Forge graph3/3, controlled recovery fixture and isolated rollback passed. Native GPU inventory, adaptive reservations, dependency scheduling, watchdog diagnostics, scoped stop, safe pre-launch fallback, optional reported progress, scheduler-only policy reload and retrospective ETA reports are included. No arbitrary postlaunch replay, strict affinity or online isolation guarantee. Not a public stable release.
+
+**Español:** GO operativo Windows 8/8 tras reinicio real, 161/161 pruebas y CI6/6, estado y sesiones conservados, Forge remoto nuevo/reanudado y Pax aislado seleccionado localmente aprobados. Monitor V7, concurrencia adaptativa, grafos, watchdog, parada por identidad, telemetría GPU conservadora e informes retrospectivos ETA. Mejoras experimentales aplazadas, no completadas. No certificación de versión pública estable.
+
+[English current guide](docs/WINDOWS_GO_EN.md) · [Guía vigente ES](docs/WINDOWS_GO_ES.md) · [GO evidence](../GO-CORE-ACCEPTANCE.md) · [Deferred backlog](../GO-ATOMIC-BACKLOG.md). Qualified runtime commit c3d4e12fad10f6a00a3f26d7a73f572c1c600b51; CI [48220159675](https://github.com/Trochez/ai-control-plane/actions/runs/48220159675). PR #5 remains the integration branch.
+
+---
+
+Historical release notes / Notas históricas (not v248 acceptance):
+
 # Windows Multi-CLI bridge 2.3.0-rc1 — 2026-12-05
 
 ## Forge Full and local elevation update — 2026-12-08
