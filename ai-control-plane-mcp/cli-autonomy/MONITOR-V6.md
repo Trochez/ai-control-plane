@@ -1,0 +1,10 @@
+# Monitor V6 — native activity versus functional completion
+
+Deployed independently of the worker on 2026-12-08 17:12:35 Colombia; no active job interrupted. The monitor reads only matched current Forge tool event metadata (verified PID/birth, ACP_JOB_ID, native session, bounded regular stdout inside local ACP temp root). It does not display prompts, arguments, results or environment values. It counts unique issued/completed/successful/failed/pending calls and separately preserves verified watchdog steps. Incremental reads, no repeated full-screen clearing. Read-only monitoring is advisory, not a sandbox against concurrently hostile privileged writers; unsupported adapters, unreadable streams and unavailable metadata remain N/D.
+
+Functional percent is shown only when the workload declares an explicit total or a graph defines one. Otherwise an animated indeterminate bar shows the unknown denominator, and a separately labeled measured percent of currently issued tool calls completed is shown (can decrease as new calls are issued; failures count as terminated calls, not successful work). It cannot be treated as overall completion, ETA or an inactivity reset. Native Forge job 7d9a4952-b351-426e-8e69-4549b15e4086: 11 calls issued, 9 terminated (81.8%), 7 successful, 2 failed, 2 pending; 2 verified artifact checkpoints. Shell/run_code were not counted by the prior verified-progress allowlist. No worker or watchdog changes.
+
+Windows targeted monitor/snapshot/calibration suite 20/20 PASS. Both installed monitor copies SHA256 e51bce179837b30ab716018911128008a056b7ae158316acbebc13a080c8d5a0, V5 backup suffix .pre-v6-e0f82df0c544. Existing monitor process must be closed and reopened to load V6; jobs continue.
+
+## Español
+El monitor distingue avance global (unidades o grafo) de actividad nativa del CLI. Si no existe un total explícito, muestra barra indeterminada y porcentaje de llamadas finalizadas, sin inventar porcentaje funcional ni ETA. Reabrir únicamente el monitor, nunca el worker.

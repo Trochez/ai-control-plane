@@ -1,0 +1,11 @@
+# ACP 2.4.6-rc1 — advisory loop diagnostics and retrospective ETA calibration
+
+The candidate adds a bounded Forge repeated-tool detector: four matching failures or repeated completed calls within 300 seconds, maximum 256 tracked fingerprints. An independent verified progress event clears the warning. The warning never resets inactivity, kills a process or causes replay. Only SHA-256 fingerprints and counts are persisted, not tool inputs. Opaque Pax and loops without matching structured events remain undetectable by this detector. The monitor and scheduler snapshot show the advisory and age.
+
+`python eta_calibration.py` reads the local database without mutation and scores chronological historical forecasts at launch and at a fixed 60-second landmark. Only prior completed measurements enter each forecast. Exact-prompt and coarse workspace/adapter cohorts are separate. It reports availability, MAE, median absolute error, median percentage error, bias and empirical range coverage. Insufficient samples remain unknown; this is not a prospective calibration or a queue ETA. Initial production history: 10 measured successful jobs, zero scoreable predictions at the required history threshold.
+
+Windows guarded upgrade: `deploy_v246_diagnostics.py` from an exact 2.4.5 installation, only after CI approval and queue drain. The schema migration is additive; preserve existing worker configuration and gateway. Local monitor copy can be updated only after verified deployment. Existing remote proxy may need safe reconnection to load updated API.
+
+## Español
+
+Diagnóstico de repeticiones de Forge por eventos estructurados: cuatro repeticiones de la misma huella dentro de una ventana de 300 segundos, con almacenamiento acotado y alerta consultable. Un progreso nuevo verificado limpia la alerta. No mata procesos, no reinicia el temporizador ni reejecuta trabajos. Pax opaco y ciclos no observables continúan como limitación. La calibración retrospectiva `python eta_calibration.py` usa solo duraciones históricas anteriores a cada predicción; devuelve errores, cobertura y disponibilidad. No inventa ETA con pocas muestras. El despliegue exige CI aprobado, hashes exactos y cola vacía; se conserva la configuración. Los otros pendientes permanecen registrados en GO-ATOMIC-BACKLOG.md.

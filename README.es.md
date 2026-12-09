@@ -1,5 +1,29 @@
 # AI Control Plane — MCP Bridge y agentes CLI autónomos
 
+## Versión Windows cualificada vigente — 2.4.8-rc1 (GO-CORE)
+
+**GO-CORE: PASS (8/8), 8 de diciembre de 2026.** Proxy/worker Windows instalados, esquema 8, monitor V7 y combinación rc3 de 49 herramientas superaron la aceptación real tras reiniciar. Forge preferido localmente, Pax disponible según selección local. Windows 161/161, CI Windows/Linux 6/6, 24 hashes de runtime coincidentes, 100 trabajos previos y 96 sesiones conservados. Código cualificado c3d4e12fad10f6a00a3f26d7a73f572c1c600b51 en feat/adaptive-scheduler-v3 (PR #5); GO operativo, no versión pública estable.
+
+**Empieza aquí:** [Instalación y operación vigentes (español)](ai-control-plane-mcp/docs/WINDOWS_GO_ES.md) · [Current installation and operation (English)](ai-control-plane-mcp/docs/WINDOWS_GO_EN.md) · [Evidencia GO](GO-CORE-ACCEPTANCE.md).
+
+En el PC ya cualificado, si ACP no está activo, usa PowerShell local interactivo como administrador:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 49 -Elevated
+```
+
+Monitor de cualquier instalación vigente:
+
+```powershell
+python "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\monitor_adaptive.py" --all --details --interval 1
+```
+
+No es necesario reinstalar. Incluye admisión adaptativa, grafos explícitos de dependencias, diagnóstico watchdog acotado, parada controlada, estado durable, planes de progreso opt-in, telemetría GPU conservadora e informes ETA de solo lectura. Porcentaje/ETA desconocido = N/D. Se aplazan recuperación automática arbitraria, aislamiento online del mismo workspace, afinidad GPU estricta, ETA prospectivo calibrado, cualificación macOS/root y versión pública estable. No uses los actualizadores ni conteos históricos de abajo para v248.
+
+## Referencia histórica — versiones Windows anteriores y gateway base
+
+> Las recetas Windows, ramas, conteos y resultados antiguos se conservan únicamente como referencia histórica. Para v248 usa la guía vigente anterior. Los ejemplos compatibles del gateway base y credenciales siguen siendo útiles; no ejecutes actualizadores antiguos ni ejemplos root como parte de GO-CORE.
+
 ## Forge Full por defecto y elevación opcional del SO (2026-12-08)
 
 ACP ejecuta Forge con el parámetro nativo explícito `--mode bypass` tanto en sesiones nuevas como reanudadas. Forge lo denomina **Full**; `accept-edits` es Auto-edit. Una tarea expresamente de revisión puede conservar la intención independiente `ReadOnlyReview`. No cambia la selección nativa del proveedor ni del modelo. Full elimina las confirmaciones habituales de Forge; úsalo únicamente con instrucciones y espacios de trabajo confiables. Un directorio de trabajo no constituye un sandbox del SO y Full no equivale a elevación.
@@ -23,12 +47,12 @@ Omite `-Elevated` para el arranque normal. El parámetro comprueba el token real
 
 **Gateway root local en Linux/WSL (opcional y separado):** revisa e instala el gateway en una ubicación propiedad de root y no escribible por grupo/otros (por defecto `/opt/acp-mcp/ai-control-plane-mcp`), prepara configuración y estado privados e independientes de root y usa una copia de `Start-ACP-Root.sh` propiedad de root. Consulta la [guía de instalación en español](ai-control-plane-mcp/docs/INSTALL_ES.md) para la configuración exacta. No reutilices estado, credenciales o grants de la instancia normal ni conectes el túnel remoto. Se mantienen las aprobaciones exactas y se prohíbe la confianza persistente de comandos arbitrarios para root. El launcher está orientado a Linux/WSL; macOS no ha sido calificado.
 
-**Calificación:** el candidato pasó 28 pruebas del bridge en Windows; Forge instalado reportó `system/init.permissionMode=bypassPermissions` en inicio y reanudación (mock y OmniRoute real), con creación y edición reales de un archivo aislado. Pasaron las verificaciones sintácticas PowerShell y Bash. No se ha validado aún la activación en el worker MCP operativo, un reinicio completo del equipo ni el arranque elevado/root efectivo. GO del candidato no implica GO de producción.
+**Calificación:** el candidato pasó 28 pruebas del bridge en Windows; Forge instalado reportó `system/init.permissionMode=bypassPermissions` en inicio y reanudación (mock y OmniRoute real), con creación y edición reales de un archivo aislado. Pasaron las verificaciones sintácticas PowerShell y Bash. En esa etapa histórica aún no se habían validado activación, reinicio ni elevación; Windows elevado tras reinicio ya está cualificado en GO-CORE, root Linux sigue aplazado. GO del candidato no implica GO de producción.
 
 
 [English](README.md) · [Guía completa de instalación](ai-control-plane-mcp/docs/INSTALL_ES.md) · [Referencia del bridge](ai-control-plane-mcp/cli-autonomy/README.md)
 
-**Versión Windows vigente:** 2.3.0-rc1 en la rama `feat/multi-cli-router-v23`. La sección Multi-CLI prevalece sobre los procedimientos de actualización Windows anteriores. La guía específica incluye cómo obtener el código limpio en cualquier PC.
+**Versión Windows histórica:** 2.3.0-rc1 en la rama `feat/multi-cli-router-v23`. La sección Multi-CLI prevalece sobre los procedimientos de actualización Windows anteriores. La guía específica incluye cómo obtener el código limpio en cualquier PC.
 
 
 ## Enrutamiento Multi-CLI del host Windows (2.3.0-rc1)
@@ -600,3 +624,13 @@ python "$Base\bridge.py" --config "$Base\config.json" ack-recovery --workspace $
 | Codex SKIP | Opcional; no bloquea Pax. |
 
 GO exige selfcheck/pruebas base, probe combinado de 35 herramientas, heartbeat real, raíz/workspace correctos, conexión remota real (si usas túnel) y un trabajo real de sesión nueva con exit 0 y evidencia independiente. No certifica despliegues productivos ni operaciones financieras. Para actualizar/rollback, detén servicios sin trabajos activos, respalda código/config/estado en privado, conserva versión anterior y perfil original, repite pruebas unitarias/descubrimiento/E2E antes de aceptar. El gateway anterior está documentado en [su README](ai-control-plane-mcp/README.md). Archivos históricos AI Loop son independientes de la integración MCP.
+
+
+## Adaptive scheduler 2.4.1-rc1 / Scheduler adaptativo
+
+[Installation, DAG API, resource policy, monitor, qualification and limitations](ai-control-plane-mcp/cli-autonomy/ADAPTIVE-V241.md). Release candidate; do not downgrade with pending graphs.
+
+
+## Adaptive execution 2.4.2-rc1 / Ejecución durable
+
+[Installation, recovery and verification](ai-control-plane-mcp/cli-autonomy/ADAPTIVE-V242.md).

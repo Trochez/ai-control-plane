@@ -1,5 +1,29 @@
 # AI Control Plane MCP — Installation and operations (English)
 
+## Current qualified Windows release — 2.4.8-rc1 (GO-CORE)
+
+**GO-CORE: PASS (8/8), 2026-12-08.** The installed Windows proxy/worker, schema 8, Monitor V7 and 49-tool rc3 combination passed real post-reboot acceptance. Forge is locally preferred, Pax is available subject to local selection. Windows 161/161, Windows/Linux CI 6/6, 24 runtime hashes matched, 100 prior jobs and 96 sessions retained. The qualified source is c3d4e12fad10f6a00a3f26d7a73f572c1c600b51 on feat/adaptive-scheduler-v3 (PR #5); this is an operational GO, not a public stable release.
+
+**Start here:** [Current installation and operation (English)](WINDOWS_GO_EN.md) · [Instalación y operación (español)](WINDOWS_GO_ES.md) · [GO acceptance evidence](../../GO-CORE-ACCEPTANCE.md).
+
+On the already qualified PC, if ACP is not running, use local interactive Administrator PowerShell:
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 49 -Elevated
+```
+
+Monitor on any current installation:
+
+```powershell
+python "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\monitor_adaptive.py" --all --details --interval 1
+```
+
+No reinstall is necessary. Adaptive admission, explicit dependency graphs, bounded watchdog diagnostics, controlled stop, durable state, optional progress plans, conservative GPU telemetry and read-only ETA reports are included. Unknown percentage/ETA is N/D. Arbitrary CLI automatic recovery, online same-workspace isolation, strict GPU affinity, calibrated prospective ETA, macOS/root qualification and public stable release are deferred. Do not use old upgrade scripts or discovery counts below for v248.
+
+## Historical reference — previous Windows releases and base gateway
+
+> The following older Windows upgrade recipes, branch names, tool counts and acceptance results are retained for historical reference only. For v248 use the current guide above. Base gateway configuration and credential examples remain useful when compatible; do not execute old updaters or root examples as part of GO-CORE.
+
 ## Forge Full by default and optional OS elevation (2026-12-08)
 
 Forge runs from ACP with the explicit native flag `--mode bypass` in both the new-session and resume templates. Forge labels this **Full**; `accept-edits` is Auto-edit. An explicitly read-only task can still have the independent `ReadOnlyReview` intent. Native provider/model selection is unchanged. Full removes normal Forge approval prompts; use it only for trusted local workspaces and instructions. A workspace path is not an OS sandbox, and Full is not OS elevation.
@@ -23,7 +47,7 @@ Omit `-Elevated` for a normal launch. The switch verifies the actual administrat
 
 **Linux/WSL local root gateway (optional and separate):** review and install the gateway in a root-owned, non-world/group-writable location (default `/opt/acp-mcp/ai-control-plane-mcp`), prepare a separate private root configuration and state, then use the root-owned copy of `Start-ACP-Root.sh`. For details and exact configuration, see the root configuration below. Do not reuse the normal instance's state, credentials or grants, or attach the remote tunnel. Exact action approvals remain in force and persistent arbitrary-command trust is forbidden for a root gateway. The local root launcher is Linux/WSL-oriented, not a tested macOS deployment.
 
-**Qualification:** the candidate passed 28 bridge tests on Windows; the installed Forge executable reported native `system/init.permissionMode=bypassPermissions` in new and resumed sessions (mock and real OmniRoute), and a real isolated file create/edit passed. PowerShell and Bash syntax checks passed. Activation in the live MCP worker, a cold reboot, and effective elevated/root startup were not yet validated. A successful candidate test is not a production GO.
+**Qualification:** the candidate passed 28 bridge tests on Windows; the installed Forge executable reported native `system/init.permissionMode=bypassPermissions` in new and resumed sessions (mock and real OmniRoute), and a real isolated file create/edit passed. PowerShell and Bash syntax checks passed. At that historical stage live activation, reboot and elevation were not yet validated; Windows post-reboot and elevated operation are now qualified under GO-CORE, Linux root remains deferred. A successful candidate test is not a production GO.
 
 ### Separate local root instance: exact prerequisites (Linux/WSL)
 
@@ -45,7 +69,7 @@ Save as `/root/.config/acp-mcp-root/config.toml`. Set a separate, strong `ACP_HT
 
 [Español](INSTALL_ES.md) · [Original project README](../README.md) · [Security model](../SECURITY.md)
 
-## Current Windows Multi-CLI procedure (2.3.0-rc1)
+## Historical Windows Multi-CLI procedure (2.3.0-rc1)
 
 For a new Windows PC, follow the [complete Windows prerequisites, WSL setup, native CLI setup and tunnel instructions](../../README.md#1-fresh-windows-prerequisites-once), then use the selected native CLI with the bridge installer. For an existing installation, use the Windows-only update below. The standalone Linux gateway instructions further down describe the original base gateway; their 24-tool count is historical, not the expected combined count of the Multi-CLI bridge.
 
@@ -99,7 +123,7 @@ $Start = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1'
 & $Start -ChooseCLI -SelectOnly                # interactive menu while running
 ```
 
-For fresh Windows installs use the documented installer with `-DefaultAdapter forge` and optional `-ForgePath`. Existing local templates for Pax and Codex remain registered. The registry does not scan arbitrary programs or infer unknown command syntax; register additional native headless CLIs locally in the bridge configuration using validated start/resume argument arrays and supported session modes. Stop worker and stdio gateway before editing that configuration, then restart and qualify each adapter. Do not put credentials in templates. Forge uses native model routing with no MCP-imposed model or bypass flag; its own mesh may internally route to other providers or CLI bridges according to your Forge settings.
+For fresh Windows installs use the documented installer with `-DefaultAdapter forge` and optional `-ForgePath`. Existing local templates for Pax and Codex remain registered. The registry does not scan arbitrary programs or infer unknown command syntax; register additional native headless CLIs locally in the bridge configuration using validated start/resume argument arrays and supported session modes. Stop worker and stdio gateway before editing that configuration, then restart and qualify each adapter. Do not put credentials in templates. Forge uses native model routing with no MCP-imposed model; the current Forge template explicitly sets --mode bypass; its own mesh may internally route to other providers or CLI bridges according to your Forge settings.
 
 Submit a new job using `agent_submit(workspace, prompt, idempotency_key)` without forcing an adapter. Existing sessions remain bound to their original CLI; select that CLI before resuming an old session. `agent_info` reports the current CLI, registered/available adapters and selection/fallback audit. A missing executable or pre-launch process creation failure permits automatic fallback to another registered CLI, using a new native session when necessary. Once a process has started, a failure is recorded and only subsequent jobs route to the alternative; an already-started job is never blindly replayed. Queued jobs retain their selected adapter unless pre-launch fallback is required. Interrupted workspaces remain subject to the existing recovery gate.
 
@@ -287,3 +311,13 @@ For upgrade: stop client sessions and confirm there are no active jobs or pendin
 ## 9. Optional HTTP and remote access
 
 STDIO is the recommended local transport. If a local client requires HTTP, use the loopback-only stateless JSON POST `/mcp`, with an operator-generated bearer token in `ACP_HTTP_BEARER_TOKEN` (minimum 24 characters), no public binding, and exact `allowed_origins` for browser clients. Start `./bin/acp-mcp serve http` as the service account. No standalone SSE stream is implemented. For remote ChatGPT integration, consult the current official documentation for eligible workspace plans, custom MCP servers and Secure MCP Tunnel; do not expose this server directly or attempt to bypass platform access controls. This code is not an OAuth authorization server and cannot send arbitrary messages to a normal ChatGPT conversation or read its history. Workspace Agent trigger/status is optional and cannot return response text. No remote ChatGPT, live SSH/Docker or combined Pax/Temporal/Graph Execution acceptance is implied by local tests.
+
+
+## Adaptive scheduler 2.4.1-rc1 / Scheduler adaptativo
+
+[Installation, DAG API, resource policy, monitor, qualification and limitations](../cli-autonomy/ADAPTIVE-V241.md). Release candidate; do not downgrade with pending graphs.
+
+
+## Adaptive execution 2.4.2-rc1 / Ejecución durable
+
+[Installation, recovery and verification](../cli-autonomy/ADAPTIVE-V242.md).
