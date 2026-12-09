@@ -89,7 +89,7 @@ class TestRecoveryMCP(unittest.TestCase):
         else:self.fail("Worker did not start")
         args={"total":7,"input_sha256":"b"*64,"idempotency_key":"recovery-mcp-0001"}
         a=call("agent_submit_recoverable",args)
-        self.assertEqual(a["adapter"],"fixture")
+        self.assertEqual(a["adapter"],rec.ADAPTER)
         b=call("agent_submit_recoverable",args)
         self.assertEqual((a["id"],a["session"]),(b["id"],b["session"]))
         call("agent_submit_recoverable",dict(args,total=8),error=True)
@@ -107,7 +107,7 @@ class TestRecoveryMCP(unittest.TestCase):
         self.assertTrue(all(x["phase"]=="EXITED" and x["pid"] and x["exited"]>=x["launched"] for x in p["executions"]))
         self.assertEqual(call("agent_result",{"job_id":a["id"]})["answer"],"RECOVERABLE_FIXTURE_OK")
         with self.q.db() as d:
-            self.assertEqual(d.execute("SELECT COUNT(*) FROM jobs WHERE adapter='fixture'").fetchone()[0],1)
+            self.assertEqual(d.execute("SELECT COUNT(*) FROM jobs WHERE adapter=?",(rec.ADAPTER,)).fetchone()[0],1)
             self.assertEqual(fixture.verified_prefix(d,a["id"]),7)
             self.assertEqual(d.execute("SELECT COUNT(*) FROM fixture_receipts WHERE job_id=?",(a["id"],)).fetchone()[0],7)
         self.assertEqual(call("agent_info")["default_adapter"],"pax")
