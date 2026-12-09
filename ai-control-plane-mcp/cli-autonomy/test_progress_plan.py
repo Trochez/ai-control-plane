@@ -41,6 +41,15 @@ class PlanTests(unittest.TestCase):
             self.assertFalse(progress_plan.active(d,b["id"]))
         self.c["progress_plan_workspaces"]=[]
         self.assertEqual(a,self.q.submit("w","original","plan-test-004"))
+    def test_actual_command_examples_and_unchanged_no_opt_in(self):
+        j={"prompt":"exact","id":"test"}
+        self.assertIs(progress_plan.instrument(j,False),j)
+        rendered=progress_plan.instrument(j,True)["prompt"]
+        self.assertTrue(rendered.startswith("exact"))
+        self.assertIn("acp_unit_progress.py",rendered)
+        self.assertIn("--completed K --total N",rendered)
+        self.assertIn("If local command execution is permitted",rendered)
+        self.assertEqual(j["prompt"],"exact")
     def test_invalid_configuration_and_flag(self):
         for value in (True,["missing"],["w","w"],"w"):
             with self.assertRaises(ValueError):progress_plan.workspaces(dict(self.c,progress_plan_workspaces=value))

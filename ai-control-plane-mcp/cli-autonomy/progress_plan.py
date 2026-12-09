@@ -6,7 +6,8 @@ No extra execution capabilities are granted; restrictions in the original task
 take precedence. The existing job-local progress reporter keeps the denominator
 fixed and counters monotonic.
 """
-import time
+import time,os,sys,shlex
+from pathlib import Path
 import adaptive_lifecycle
 
 PROTOCOL="plan-v1:"
@@ -56,5 +57,21 @@ def active(d,job):
     if not d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='acp_progress_plan'").fetchone():return False
     return bool(d.execute("SELECT 1 FROM acp_progress_plan WHERE job_id=?",(job,)).fetchone())
 
+def command_examples():
+    reporter=str(Path(__file__).resolve().with_name("acp_unit_progress.py"))
+    args=[sys.executable,"-B",reporter,"--completed","K","--total","N","--unit","planned_tasks","--phase","work"]
+    if os.name=="nt":
+        ps="& "+" ".join("'"+a.replace("'","''")+"'" if i in (0,2) else a for i,a in enumerate(args))
+        if any(any(ch in a for ch in '%!^&|<>"') for a in (args[0],args[2])):
+            return "PowerShell: "+ps
+        cmd=" ".join('"'+a+'"' if i in (0,2) else a for i,a in enumerate(args))
+        return "PowerShell: "+ps+"\ncmd.exe: "+cmd
+    return "POSIX shell: "+shlex.join(args)
+
 def instrument(job,enabled):
-    return dict(job,prompt=job["prompt"]+INSTRUCTION) if enabled else job
+    if not enabled:return job
+    return dict(job,prompt=job["prompt"]+INSTRUCTION+
+        "\nIf local command execution is permitted, actually invoke the following local reporter, not a remote notebook. "
+        "Replace K with the count already completed (start at 0) and N with the fixed total; keep phase 'work'. "
+        "Use the command matching the local shell. If the reporter fails or is prohibited, continue the original task without it.\n"+
+        command_examples())
