@@ -12,7 +12,7 @@ import sqlite3
 import time
 from typing import Mapping
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 MIGRATIONS = (
     """
@@ -90,6 +90,8 @@ def migrate(db) -> int:
     adaptive_dag.migrate(db); adaptive_safety.migrate(db); adaptive_lifecycle.migrate(db); adaptive_cancel.migrate(db); acp_unit_progress.migrate(db)
     import inactivity_watchdog
     inactivity_watchdog.migrate(db)
+    import recovery_controller
+    recovery_controller.migrate(db)
     set_schema_version(db, SCHEMA_VERSION)
     return SCHEMA_VERSION
 

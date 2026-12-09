@@ -12,8 +12,8 @@ Rules: each task has one deliverable and independent acceptance; no production c
 | REC-02 | REC-01 | Verify artifact hash and containment | Tampering/links/wrong path denied | CANDIDATE: real bounded artifact verification, native Windows handle and POSIX identity checks PASS |
 | REC-03 | REC-02 | Transactional recovery eligibility | Duplicate and crash tests; bounded attempts | PARTIAL: fixture-only transactional seal/claim, epoch fencing and retry bounds PASS; MCP admission integration pending |
 | REC-04 | REC-03 | Real checkpoint resume fixture | No duplicate side effects, unsafe jobs remain blocked | PARTIAL: real crash/restart fixture, 7 unique receipts PASS Win/WSL; actual CLI recovery not qualified |
-| REC-05 | REC-01,REC-02,REC-03/04 fixture qualification | Integrate constrained workload with durable owner/controller | Persist launch/exit evidence and atomic resume; no arbitrary CLI replay | PENDING |
-| REC-06 | REC-05 | Real MCP admission and recovery qualification | Crash/restart test, preserved IDs, no duplicate receipts or uncertain side effects | PENDING |
+| REC-05 | REC-01,REC-02,REC-03/04 fixture qualification | Integrate constrained workload with durable owner/controller | Persist launch/exit evidence and atomic resume; no arbitrary CLI replay | CANDIDATE: opt-in transactional profile integrated; CI and live acceptance pending |
+| REC-06 | REC-05 | Real MCP admission and recovery qualification | Crash/restart test, preserved IDs, no duplicate receipts or uncertain side effects | CANDIDATE: real stdio/worker fault-injection test authored; execution evidence pending |
 | WD-01 | — | Bounded repeat-tool diagnostic | Distinct successes, repeated errors, repeated successes, bounded state | DONE: bounded diagnostic tests PASS; v246 deployed |
 | WD-02 | WD-01 | Persist diagnostic without declaring progress | No false reset; no forced kill on repeat evidence alone | DONE: schema6 deployed; persistence tests PASS; no reset/kill |
 | WD-03 | WD-02 | Surface diagnostic in monitor/API | State and age; old schema compatible | PARTIAL: monitor deployed; snapshot test PASS; remote proxy refresh qualification pending |
@@ -54,3 +54,6 @@ Windows 133/133, WSL targeted 18/18, real crash/restart PASS. See cli-autonomy/R
 
 ## MONITOR_V6_LIVE_20261208_1712
 User reported no progress bar in active Forge job 7d9a4952-b351-426e-8e69-4549b15e4086. Live stdout metadata showed run_code/shell/write_file, 11 issued, 9 completed (7 OK, 2 errors), 2 pending; watchdog only 2 verified artifact checkpoints. V6 installed both root and local copies SHA e51bce179837b30ab716018911128008a056b7ae158316acbebc13a080c8d5a0, backup .pre-v6-e0f82df0c544, targeted20/20 PASS, live same job snapshot 81.8% observed calls finalized, global indeterminate because no task denominator. No restart/cancel/worker modifications. Monitor needs reopen to load V6. Do not invent functional percentage or treat tool activity as progress reset. MON-03 explicit denominator integration pending. User wants short responses.
+
+## REC05/06 isolated remote candidate
+Branch feat/acp-rec05-06 based on 715346ab51a7473f74f93baa91c3cbd7cc7f4b10. Local MCP returned Session terminated; no local edits or deployment. See cli-autonomy/RECOVERY-MCP.md. Recovery applies only to fixed opt-in receipts, never arbitrary Forge/Pax. Preserve existing PR5 and reconcile after connection restored.

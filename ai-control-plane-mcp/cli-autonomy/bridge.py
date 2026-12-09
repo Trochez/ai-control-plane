@@ -5,9 +5,10 @@ import research_policy
 import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources, adaptive_dag, adaptive_safety, adaptive_lifecycle
 import threading, shutil
 import adapter_preference, adaptive_cancel, acp_unit_progress
+import recovery_controller
 import inactivity_watchdog as watchdog
 
-VERSION = "2.4.6-rc1"
+VERSION = "2.4.7-rc1"
 FINAL = ("SUCCEEDED", "FAILED", "INTERRUPTED", "TIMED_OUT", "CANCELLED")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, adapter TEXT NOT NULL, native_id TEXT);
@@ -54,6 +55,7 @@ def load(path):
             if a[field].count("{prompt}")!=1 or any("{" in x or "}" in x for x in a[field] if x not in ("{prompt}","{session}")): raise ValueError("Use standalone placeholders only")
             if field=="resume" and "{session}" not in a[field]: raise ValueError("Missing resume session placeholder")
         if a["session_mode"]=="assigned" and "{session}" not in a["start"]: raise ValueError("Assigned session requires placeholder")
+    recovery_controller.enabled(c)
     argv_check(c["legacy_argv"])
     state.mkdir(parents=True,exist_ok=True)
     c["state_dir"]=str(state); c["workspaces"]={k:str(v) for k,v in roots.items()}; c["_config_path"]=str(config)
@@ -62,6 +64,7 @@ def load(path):
 class Queue:
     version=VERSION
     def __init__(self,c):
+        recovery_controller.enabled(c)
         self.c=c; self.path=Path(c["state_dir"])/"jobs-v2.sqlite3"
         with self.db() as db: db.executescript(SCHEMA)
         with self.db(True) as db: adaptive_schema.migrate(db)
@@ -203,6 +206,7 @@ class Queue:
             if stopped:result["stop_request"]=stopped
             units=acp_unit_progress.details(d,job_id)
             if units:result["reported_units"]=units
+            if r["adapter"]==recovery_controller.ADAPTER:result["recovery_profile"]=recovery_controller.status(d,job_id)
             return result
     def list(self,limit=20):
         if type(limit) is not int or not 1<=limit<=100: raise ValueError("Invalid limit")
@@ -235,6 +239,7 @@ class Queue:
             d.execute("INSERT OR REPLACE INTO meta VALUES('heartbeat',?)",(stamp,))
             d.execute("INSERT OR REPLACE INTO meta VALUES('watchdog_mode','inactivity-v1')")
             d.execute("INSERT OR REPLACE INTO meta VALUES('scheduler_protocol',?)",("dag-v1:"+stamp,))
+            recovery_controller.heartbeat(self,d,stamp)
             d.execute("INSERT OR REPLACE INTO meta VALUES('worker_identity',?)",(js({"pid":os.getpid(),"born":adaptive_lifecycle.birth(os.getpid()),"version":VERSION,"observed":float(stamp)}),))
     def recover(self):
         with self.db(True) as d:
@@ -262,7 +267,13 @@ class Queue:
               ORDER BY CASE WHEN j.created<=?-900 THEN 0 ELSE 1 END,
               CASE WHEN j.created<=?-900 THEN j.created ELSE -(COALESCE(n.priority,0)+CAST(MAX(0,?-j.created)/60 AS INTEGER)) END,j.created,j.id""",(time.time(),time.time(),time.time(),time.time())).fetchall()
             for r in adaptive_dag.rank_candidates(d,candidates):
-                if r["workspace"] not in self.c["workspaces"] or r["adapter"] not in self.c["adapters"]:
+                fixed=r["adapter"]==recovery_controller.ADAPTER
+                if fixed:
+                    if not durable or not recovery_controller.enabled(self.c):continue
+                    try: recovery_controller.valid_job(self,d,r)
+                    except (ValueError,KeyError):
+                        d.execute("UPDATE jobs SET status='CANCELLED',finished=?,error='Invalid recoverable profile identity' WHERE id=?",(time.time(),r["id"]));continue
+                if r["workspace"] not in self.c["workspaces"] or (not fixed and r["adapter"] not in self.c["adapters"]):
                     d.execute("UPDATE jobs SET status='CANCELLED',finished=?,error='Policy removed' WHERE id=?",(time.time(),r["id"])); continue
                 resources=self.resource_declarations.get(r["workspace"],{})
                 if adaptive_safety.conflict(d,resources): continue
@@ -295,6 +306,7 @@ class Queue:
         try:
             raw=json.loads(Path(path).read_text(encoding="utf-8-sig"))
             if raw.get("enabled") is not True: raise ValueError("Local policy disabled")
+            if recovery_controller.enabled(raw)!=recovery_controller.enabled(self.c):raise ValueError("Changing recovery profile requires worker restart")
             new=adaptive_policy.parse_adaptive_policy(raw)
             if new.mode!=self.policy.mode: raise ValueError("Changing scheduler mode requires worker restart")
             if new!=self.policy:
@@ -395,6 +407,7 @@ def parse_forge_stream(f,expected):
 def tail(f):
     f.seek(0,2); n=f.tell(); f.seek(max(0,n-16000)); return f.read().decode("utf-8","replace")
 def run_job(q,j):
+    if j["adapter"]==recovery_controller.ADAPTER:return recovery_controller.run(q,j)
     c=q.c; a=c["adapters"][j["adapter"]]; p=None; code=None; state="FAILED"; native=None; answer=""; error=""
     env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
     env.update(PYTHONUTF8="1",PYTHONIOENCODING="utf-8")
@@ -537,14 +550,16 @@ class Legacy:
         self.p.stdin.close()
         try: self.p.wait(timeout=3)
         except subprocess.TimeoutExpired: self.p.terminate()
+RECOVERY_TOOL=spec("agent_submit_recoverable","Queue fixed transactional hash receipts in locally enabled test workspace; no CLI, network or arbitrary commands",{"total":{"type":"integer","minimum":1,"maximum":128},"input_sha256":S,"idempotency_key":S},("total","input_sha256","idempotency_key"),False)
 def dispatch(q,legacy,r):
     m=r.get("method"); params=r.get("params",{}); name=params.get("name")
     if m=="tools/list":
         res=legacy.call(r)
         if "result" in res:
             if res["result"].get("nextCursor"): raise ValueError("Legacy paginated list unsupported")
-            if set(t["name"] for t in res["result"]["tools"]) & set(t["name"] for t in TOOLS): raise ValueError("Tool name collision")
-            res["result"]["tools"]+=TOOLS
+            exposed=TOOLS+([RECOVERY_TOOL] if recovery_controller.enabled(q.c) else [])
+            if set(t["name"] for t in res["result"]["tools"]) & set(t["name"] for t in exposed): raise ValueError("Tool name collision")
+            res["result"]["tools"]+=exposed
         return res
     handlers={"agent_info":q.info,"agent_scheduler_snapshot":q.scheduler_snapshot,"agent_submit":q.submit,"agent_submit_graph":q.submit_graph,"agent_graph_status":q.graph_status,"agent_status":q.status,"agent_result":lambda job_id:q.status(job_id,True),"agent_list_jobs":q.list,"agent_cancel_queued":q.cancel,
               "research_grants":lambda:research_policy.grants(q.c),
@@ -556,6 +571,7 @@ def dispatch(q,legacy,r):
               "research_checkpoint_status":lambda workspace,directory:research_policy.checkpoint_status(q.c,workspace,directory),
               "research_monitor":lambda workspace:research_policy.resource_snapshot(q.c,workspace),
               "research_capabilities":lambda:{"grants":research_policy.grants(q.c),"prefer":["research_log_tail","research_checkpoint_status","research_monitor","research_wsl_log_tail","research_wsl_checkpoint","research_wsl_resources","research_read","research_write","list_files","read_file","system_snapshot","job_status","job_log"],"optional_wsl":["research_wsl_offline_run","research_wsl_download"],"requirements":"WSL tools require current gateway, local scoped grants and locally qualified fixed offline profiles","unsupported":["arbitrary_python","durable_long_running_training"],"artifact_export":"bounded opaque file, private gateway state","legacy_fallback":"explicit local approval only; never auto-fallback"}}
+    handlers["agent_submit_recoverable"]=lambda total,input_sha256,idempotency_key:recovery_controller.submit(q,total,input_sha256,idempotency_key)
     if m=="tools/call" and name in handlers:
         try:
             data=handlers[name](**params.get("arguments",{})); result={"content":[{"type":"text","text":js(data)}]}
