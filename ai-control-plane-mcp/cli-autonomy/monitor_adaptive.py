@@ -1,4 +1,4 @@
-"""ACP live monitor V7. Read-only, active/queued work, differential terminal redraw."""
+"""ACP live monitor V8. Read-only, active/queued work, differential terminal redraw."""
 from __future__ import annotations
 import argparse, collections, contextlib, datetime as dt, io, json, math, os, re, shutil, sqlite3, statistics, sys, time, textwrap, tempfile, stat
 from pathlib import Path
@@ -12,13 +12,26 @@ def elapsed(x):
 def stamp(x):return dt.datetime.fromtimestamp(x).strftime("%H:%M:%S") if x else "N/D"
 def bar(n,t,width=20):
     if not t:return "["+"?"*width+"]"
-    a=max(0,min(width,round(width*n/t)))
+    a=max(0,min(width if n>=t else max(0,width-1),round(width*n/t)))
     return "["+"#"*a+"-"*(width-a)+"]"
 def moving_bar(now,width=20):
     """Indeterminate indicator; position is not a completion estimate."""
     n=int(now)%max(1,2*(width-3))
     n=min(n,2*(width-3)-n)
     return "["+"-"*n+"==="+"-"*(width-3-n)+"]"
+
+def display_progress(j,now):
+    """Display-only estimate; native tool events are never functional units."""
+    if j["status"]=="QUEUED":return 0.0,"queued",0,0
+    units=j.get("units") or {}
+    if type(units.get("completed")) is int and type(units.get("total")) is int and units["total"]>0:
+        raw=max(0,units["completed"]);total=units["total"]
+        return min(99.0,100*raw/total),"declared units",raw,total
+    duration=max(0,now-(j.get("started") or j["created"]))
+    eta=(j.get("eta") or (None,))[0]
+    if eta is not None and math.isfinite(eta) and eta>=0:
+        return min(95.0,100*duration/max(1,duration+eta)),"ETA historico; confianza baja",None,None
+    return min(90.0,100*duration/(duration+300)),"heuristica temporal 300s; confianza muy baja",None,None
 
 class NativeActivity:
     """Read only Forge event metadata from the current job's own temporary stream.
@@ -323,7 +336,7 @@ def render(s,c,now,previous,details=False,job_id=None):
     rt=json.loads(meta.get("adaptive_runtime","{}"));policy=c.get("adaptive_scheduler",c.get("workers"))
     adaptive=isinstance(policy,dict);target=rt.get("target") if 0<=now-rt.get("observed",0)<15 else None
     running=sum(j["status"]=="RUNNING" for j in global_active);queued=len(global_active)-running
-    header=[f"ACP LIVE V7  |  {stamp(now)}  |  SOLO LECTURA  |  Ctrl+C cierra el monitor",
+    header=[f"ACP LIVE V8  |  {stamp(now)}  |  SOLO LECTURA  |  Ctrl+C cierra el monitor",
       f"Supervisor: {'ACTIVO' if alive else 'NO VERIFICADO'} | v{safe(ident.get('version','N/D'))} | PID {ident.get('pid','N/D')} | heartbeat {elapsed(now-hb if hb else None)}",
       f"Workers activos {running} | En espera {queued} | Maximo fijo: {policy.get('maximum') if adaptive and policy.get('maximum') is not None else 'NINGUNO' if adaptive else policy} | Objetivo: {target if target is not None else 'N/D'}",
       f"CLI activo: {safe(meta.get('active_adapter',c.get('default_adapter','N/D')))} | Preferido: {safe(meta.get('preferred_adapter',c.get('preferred_adapter','N/D')))} | Bloqueos: {len(s['blocked'])}"]
@@ -364,6 +377,7 @@ def render(s,c,now,previous,details=False,job_id=None):
             elif j["backoff"].get("probe_job"):reasons.append("prueba de recuperacion del proveedor activa")
             if not reasons and running>=1 and rt.get("reason") not in (None,"idle_no_demand","draining"):reasons.append("scheduler: "+safe(rt["reason"]))
             a.append("  Espera: "+("; ".join(reasons) or "admision pendiente (causa especifica no disponible)"))
+            a.append(f"  Progreso: {bar(0,100)} 0.0% | en cola")
             a.append("  ETA inicio: N/D")
         else:
             wd_age=now-j["observed"] if j.get("observed") else None
@@ -388,16 +402,19 @@ def render(s,c,now,previous,details=False,job_id=None):
             u=j["units"]
             ue=unit_eta(u,now) if u else None
             if u:
-                a.append(f"  Progreso declarado por carga: {bar(u['completed'],u['total'])} {100*u['completed']/u['total']:.1f}% | {u['completed']}/{u['total']} {safe(u['unit'],30)}")
+                pct,basis,raw,total=display_progress(j,now)
+                a.append(f"  Progreso declarado por carga: {bar(pct,100)} {pct:.1f}% | {raw}/{total} {safe(u['unit'],30)}")
                 a.append(f"  Fase declarada: {safe(u['phase'],60)} | ultimo avance {elapsed(now-u['advanced'])} | no equivale a verificacion semantica")
-                if u["completed"]==u["total"]:a.append("  Unidades al 100%; esperando resultado terminal del trabajo.")
+                if u["completed"]==u["total"]:a.append("  Todas las unidades declaradas completas; esperando resultado terminal.")
                 if ue:
                     rate_units=(u["total"]-u["completed"])*60/ue[0] if ue[0]>0 else 0
                     a.append(f"  Ritmo mediano: {rate_units:.2f} {safe(u['unit'],30)}/min | Delta unidades: {unit_delta if unit_delta is not None else 'N/D'}")
                     a.append("  ETA por unidades: "+fmt_eta(ue,now)+f" | n={ue[3]} intervalos; ritmo reciente, no calibrado")
                 else:a.append("  ETA por unidades: N/D (muestras insuficientes o ritmo obsoleto)")
-            elif j["graph_id"]:a.append("  Progreso funcional: ver unidades del grafo (nodo indivisible)")
-            else:a.append(f"  Progreso global: {moving_bar(now)} N/D (total de tareas desconocido)")
+            else:
+                pct,basis,raw,total=display_progress(j,now)
+                counts=f" | unidades declaradas {raw}/{total}" if total else ""
+                a.append(f"  Progreso estimado: {bar(pct,100)} {pct:.1f}% | {basis}{counts} | solo visualizacion; no prueba cumplimiento")
             if cli and cli["issued"]:
                 n=cli["issued"];done=cli["completed"]
                 a.append(f"  Llamadas CLI observadas: {bar(done,n)} {100*done/n:.1f}% finalizadas ({done}/{n})"+(" | muestra parcial" if cli["partial"] else ""))
@@ -426,7 +443,8 @@ def render(s,c,now,previous,details=False,job_id=None):
     notices=previous.get("notices",{})
     for k,j in s["ended"].items():
         if k not in notices and (k in previous.get("tracked",set()) or k==job_id):
-            notices[k]=(now,f"Evento: {safe(j['workspace'])}/{safe(j['adapter'])} {j['status']} | {k} | exit={j['code']}")
+            suffix=" | 100% ejecucion finalizada; no certifica objetivo" if j["status"]=="SUCCEEDED" and j["code"]==0 else " | avance final no verificado"
+            notices[k]=(now,f"Evento: {safe(j['workspace'])}/{safe(j['adapter'])} {j['status']} | {k} | exit={j['code']}"+suffix)
     notices={k:v for k,v in notices.items() if now-v[0]<=15 or k==job_id}
     footer=[v[1] for v in notices.values()][-2:]
     previous.clear();previous.update(current);previous["tracked"]=set(current);previous["notices"]=notices
@@ -519,7 +537,7 @@ def main(argv=None):
                 width,height=shutil.get_terminal_size((120,32))
                 lines=viewport(head,cards,foot,height,args.page,now,args.page_seconds,width) if screen.enabled else head+[line for card in cards for line in [""]+card]+foot
             except (sqlite3.Error,OSError,ValueError,KeyError) as ex:
-                width,height=shutil.get_terminal_size((120,32));lines=["ACP LIVE V7 | Lectura temporalmente no disponible: "+type(ex).__name__+" "+safe(ex)]
+                width,height=shutil.get_terminal_size((120,32));lines=["ACP LIVE V8 | Lectura temporalmente no disponible: "+type(ex).__name__+" "+safe(ex)]
             screen.draw(lines,width,height);time.sleep(max(.05,args.interval-(time.monotonic()-t)))
 if __name__=="__main__":
     try:raise SystemExit(main())

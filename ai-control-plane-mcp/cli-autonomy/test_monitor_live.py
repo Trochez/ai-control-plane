@@ -130,9 +130,34 @@ class Tests(unittest.TestCase):
         with patch.object(m,"native_stream",return_value=(cli,None)):
             _,cards,_=m.render(j,{"workers":2},self.now,{})
         text="\n".join(cards[0])
-        self.assertIn("Progreso global:",text);self.assertIn("N/D (total de tareas desconocido)",text)
+        self.assertIn("Progreso estimado:",text);self.assertIn("heuristica temporal 300s; confianza muy baja",text)
         self.assertIn("81.8% finalizadas (9/11)",text);self.assertIn("errores 2",text)
         self.assertIn("no es porcentaje global",text)
+    def test_numeric_display_progress_sources_and_bounds(self):
+        queued={"status":"QUEUED","units":{},"created":self.now-10}
+        self.assertEqual(m.display_progress(queued,self.now),(0.0,"queued",0,0))
+        declared={"status":"RUNNING","units":{"completed":120,"total":100},"started":self.now-20}
+        self.assertEqual(m.display_progress(declared,self.now),(99.0,"declared units",120,100))
+        hist={"status":"RUNNING","units":{},"started":self.now-100,"eta":(100,50,150,5)}
+        self.assertEqual(m.display_progress(hist,self.now),(50.0,"ETA historico; confianza baja",None,None))
+        hist["eta"]=(0,0,0,5)
+        self.assertEqual(m.display_progress(hist,self.now)[0],95.0)
+        heuristic={"status":"RUNNING","units":{},"started":self.now-300,"eta":None}
+        self.assertEqual(m.display_progress(heuristic,self.now)[0:2],(50.0,"heuristica temporal 300s; confianza muy baja"))
+        heuristic["started"]=self.now-10000
+        self.assertEqual(m.display_progress(heuristic,self.now)[0],90.0)
+    def test_render_numeric_queue_and_units(self):
+        self.job("q","QUEUED")
+        self.job("r","RUNNING",started=self.now-10)
+        s=self.snap()
+        for j in s["selected"]:
+            if j["id"]=="r":
+                j["units"]={"completed":10,"total":10,"unit":"tasks","phase":"done","advanced":self.now,"samples":"[]"}
+        _,cards,_=m.render(s,{"workers":2},self.now,{})
+        txt="\n".join(x for card in cards for x in card)
+        self.assertIn("0.0% | en cola",txt)
+        self.assertIn("99.0% | 10/10",txt)
+        self.assertNotIn("100.0% | 10/10",txt)
     def test_activity_matches_process_identity(self):
         old={"members":{(1,1):(1,100,100),(2,2):(2,200,200)}}
         new={"members":{(2,2):(3,210,210),(1,1):(2,110,110)}}
