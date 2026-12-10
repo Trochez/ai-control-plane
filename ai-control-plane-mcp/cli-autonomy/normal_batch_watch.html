@@ -1,0 +1,67 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font:14px system-ui,sans-serif;color:inherit;background:transparent;margin:12px}h3{font-size:16px;margin:0 0 8px}p{margin:8px 0}button{font:inherit;padding:8px 12px;border:1px solid #888;border-radius:8px;background:transparent;color:inherit}#id{font-size:12px;overflow-wrap:anywhere}#state{font-weight:600}
+</style></head><body><h3>ACP · Lote delegado</h3><p id="id"></p><p id="state" role="status">Conectando al anfitrión...</p><p>Solo se solicita una continuación después de que finalice el lote completo. Esta vista debe permanecer activa; no es una notificación persistente.</p><button id="stop" type="button">Detener seguimiento</button>
+<script>
+(() => {
+"use strict";
+const status = document.getElementById("state"), id = document.getElementById("id");
+let stopped=false,started=false,timer=null,initTimer=null;
+const stop = msg => {stopped=true;clearTimeout(timer);clearTimeout(initTimer);status.textContent=msg;};
+document.getElementById("stop").addEventListener("click",()=>stop("Seguimiento detenido. Los resultados permanecen guardados."));
+window.addEventListener("pagehide",()=>{stopped=true;clearTimeout(timer);clearTimeout(initTimer);});
+function unpack(r){
+ if(!r || r.isError) throw Error("Tool rejected");
+ if(r.structuredContent) return r.structuredContent;
+ const t=(r.content||[]).find(x=>x.type==="text");
+ if(t) return JSON.parse(t.text);
+ return r;
+}
+async function start(){
+ if(stopped||started)return;
+ const api=window.openai;
+ if(!api || typeof api.callTool!=="function" || typeof api.sendFollowUpMessage!=="function"){
+   return;
+ }
+ const data=api.toolOutput, meta=api.toolResponseMetadata;
+ if(!data||!data.batch_id)return;
+ started=true;clearTimeout(initTimer);
+ const batch=data.batch_id, ticket=meta?.acp_ui_ticket??meta?.mcp_tool_result?._meta?.acp_ui_ticket??meta?.call_tool_result?._meta?.acp_ui_ticket;
+ id.textContent=batch;
+ if(!data.auto_resume||typeof ticket!=="string"){
+   stop("Seguimiento automático no armado. Consulta el lote en el chat.");return;
+ }
+ const deadline=Date.now()+1800000;
+ async function poll(){
+   if(stopped)return;
+   if(Date.now()>deadline){stop("Tiempo de seguimiento agotado. Resultados persistidos.");return;}
+   try{
+     const s=unpack(await api.callTool("batch_status",{batch_id:batch}));
+     if(stopped)return;
+     if(s.batch_id!==batch)throw Error("Batch mismatch");
+     status.textContent=s.state==="COMPLETE"?"Lote terminado; verificando entrega.":"En ejecución · "+s.total+" trabajos";
+     if(s.review_acknowledged){stop("Resultados ya revisados.");return;}
+     if(s.state==="COMPLETE"){
+       const r=unpack(await api.callTool("batch_ui_claim",{batch_id:batch,ticket}));
+       if(stopped)return;
+       if(!r.claimed||r.batch_id!==batch||r.event_id!==s.event_id||typeof r.prompt!=="string"){
+         stop("Continuación no disponible o ya reclamada. Consulta el lote manualmente.");return;
+       }
+       // The claim is persisted BEFORE requesting the host action. Do not retry
+       // on failure, unload, rejection, or unknown delivery.
+       stop("Solicitando una única continuación al anfitrión…");
+       try{
+         await api.sendFollowUpMessage({prompt:r.prompt,scrollToBottom:true});
+         status.textContent="Solicitud enviada al anfitrión. La revisión aún debe confirmarse mediante batch_ack.";
+       }catch(e){status.textContent="Continuación rechazada o incierta. No se reintentará automáticamente.";}
+       return;
+     }
+     timer=setTimeout(poll,10000);
+   }catch(e){stop("Seguimiento interrumpido. Los resultados permanecen guardados; no se reintentará automáticamente.");}
+ }
+ await poll();
+}
+window.addEventListener("openai:set_globals",()=>{void start();});
+initTimer=setTimeout(()=>{if(!started&&!stopped)stop("Anfitrión o datos no disponibles. Usa batch_status en el chat.");},10000);
+void start();
+})();
+</script></body></html>
