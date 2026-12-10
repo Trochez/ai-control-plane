@@ -7,6 +7,7 @@ Never retries an uncertain send; review ACK is separate.
 """
 import argparse,json,os,time,webbrowser
 from pathlib import Path
+import re
 from normal_batches import Normal,chat_url
 
 def exact_page(page,url):
@@ -30,6 +31,27 @@ def attempt(page,url,message,still_pending=lambda:True):
     if not still_pending():return "UNCONFIRMED"
     send.click(timeout=3000)
     return "SEND_ATTEMPTED"
+
+def navigation_block(page,response=None):
+    """Only classify visible challenge/login markers; never interact with them."""
+    if response is not None and response.status in (401,403,429):return "ACCESS_RESTRICTED"
+    try:
+        title=page.title()
+        if isinstance(title,str) and re.search(r"just a moment|verify.*human|checking your browser|verifica.*human|comprobando tu navegador|un momento",title,re.I):
+            return "HUMAN_VERIFICATION"
+        for marker in ("Verify you are human","Confirm you are human","Checking your browser","Verifica que eres humano","Confirma que eres humano","Comprobando tu navegador"):
+            if page.get_by_text(marker,exact=True).first.is_visible():return "HUMAN_VERIFICATION"
+    except Exception:return "UI_NOT_VERIFIED"
+    return None
+
+def persist_hold(q,reason):
+    """A durable local circuit breaker; never clear automatically."""
+    path=q.path.parent/"normal-chat-browser-hold.json"
+    try:
+        with path.open("x",encoding="utf-8") as h:
+            json.dump({"reason":reason,"observed":time.time()},h);h.flush();os.fsync(h.fileno())
+    except FileExistsError:pass
+    print("ACP_BROWSER_PAUSED",reason,flush=True)
 
 def remind(item):
     import tkinter as tk
@@ -57,6 +79,7 @@ def main():
     cfg=Path(a.config).resolve(strict=True)
     q=bridge.Queue(bridge.load(cfg));n=Normal(q)
     if a.try_send or a.prepare_profile:
+        if (q.path.parent/"normal-chat-browser-hold.json").exists():raise SystemExit("Automatic browser route paused after access/verification uncertainty. Use normal_chat_notice.py for manual review.")
         if not a.profile or not n.urls:raise SystemExit("Dedicated profile and locally allowlisted chats required")
         profile=a.profile.resolve(strict=True)
         if profile.name!="ACP-Chat-Resume-Profile" or profile.parent!=Path.home().resolve() or a.profile.is_symlink():raise SystemExit("Use dedicated ~/ACP-Chat-Resume-Profile only")
@@ -78,7 +101,7 @@ def main():
             if bridge.immutable_config(bridge.load(cfg))!=bridge.immutable_config(q.c):raise SystemExit("Policy changed; restart locally")
             n.tick();item=n.claim_browser()
             if item:
-                state="FAILED"
+                state="FAILED";reason="UI_NOT_VERIFIED"
                 try:
                     if not n.browser_pending(item["batch_id"]):
                         n.browser_finish(item["batch_id"],"UNCONFIRMED")
@@ -95,13 +118,18 @@ def main():
                         pages=[p for p in browser.pages if exact_page(p,item["url"])]
                         if len(pages)<=1:
                             page=pages[0] if pages else browser.new_page()
-                            if not pages:page.goto(item["url"],wait_until="domcontentloaded",timeout=15000)
-                            page.locator("#prompt-textarea").wait_for(state="visible",timeout=10000)
-                            state=attempt(page,item["url"],item["message"],lambda:n.browser_pending(item["batch_id"]))
+                            response=None if pages else page.goto(item["url"],wait_until="domcontentloaded",timeout=15000)
+                            reason=navigation_block(page,response) or "COMPOSER_NOT_VERIFIED"
+                            if reason=="COMPOSER_NOT_VERIFIED":
+                                state=attempt(page,item["url"],item["message"],lambda:n.browser_pending(item["batch_id"]))
+                        else:reason="AMBIGUOUS_CHAT_TAB"
                         n.browser_finish(item["batch_id"],state)
                 except Exception:
                     n.browser_finish(item["batch_id"],state)
                 print("ACP_BATCH_REMINDER",item["batch_id"],state,flush=True)
+                if browser is not None and state!="SEND_ATTEMPTED":
+                    persist_hold(q,reason)
+                    return
             if a.once:return
             if browser is None:time.sleep(2)
             else:
