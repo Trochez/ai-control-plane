@@ -26,6 +26,7 @@ jobs:
         run: |
           python -m py_compile bridge.py research_policy.py cli_registry.py test_bridge.py test_research_policy.py test_multicli.py
           python -m unittest discover -v -p 'test_*.py'
+          node test_normal_ui_client.js
       - name: Parse local root launcher
         working-directory: ai-control-plane-mcp/cli-autonomy
         run: bash -n Start-ACP-Root.sh && bash -n Start-ACP-RootWorker.sh
@@ -49,6 +50,7 @@ jobs:
         run: |
           python -m py_compile bridge.py research_policy.py cli_registry.py test_bridge.py test_research_policy.py test_multicli.py
           python -m unittest discover -v -p 'test_*.py'
+          node test_normal_ui_client.js
       - name: Parse Windows PowerShell scripts
         shell: powershell
         working-directory: ai-control-plane-mcp/cli-autonomy
