@@ -3,7 +3,8 @@ from pathlib import Path
 from unittest.mock import Mock,patch
 import bridge
 from normal_batches import Normal,chat_url
-from normal_chat_resume import attempt
+from normal_chat_resume import attempt,navigation_block,persist_hold
+from normal_chat_notice import pending
 from batch_events import transaction
 
 URL="https://chatgpt.com/c/6b138f2f-0418-83e9-83f4-3a394d2dcda5"
@@ -75,6 +76,31 @@ class Test(unittest.TestCase):
         self.assertTrue(self.n.browser_pending(b))
         s=self.n.status(b);self.n.ack(b,s["event_id"],s["result_digest"])
         self.assertFalse(self.n.browser_pending(b))
+    def test_manual_inbox_keeps_uncertain_results_without_ack(self):
+        b=self.submit();self.complete();self.n.tick()
+        now=time.time()+1000
+        self.assertEqual(len(pending(self.n,now)),1)
+        item=self.n.claim_browser(now=now)
+        self.n.browser_finish(b,"UNCONFIRMED")
+        rows=pending(self.n,now)
+        self.assertEqual([r["id"] for r in rows],[b])
+        self.assertEqual(rows[0]["browser_state"],"UNCONFIRMED")
+        self.assertFalse(self.n.status(b)["review_acknowledged"])
+        s=self.n.status(b);self.n.ack(b,s["event_id"],s["result_digest"])
+        self.assertEqual(pending(self.n,now),[])
+    def test_challenge_fail_closed_and_hold(self):
+        page=Mock();page.title.return_value="Just a moment..."
+        self.assertEqual(navigation_block(page),"HUMAN_VERIFICATION")
+        response=Mock();response.status=403
+        self.assertEqual(navigation_block(page,response),"ACCESS_RESTRICTED")
+        page.title.return_value="ChatGPT"
+        page.get_by_text.return_value.first.is_visible.return_value=False
+        self.assertIsNone(navigation_block(page))
+        persist_hold(self.q,"HUMAN_VERIFICATION")
+        p=self.q.path.parent/"normal-chat-browser-hold.json"
+        self.assertEqual(json.loads(p.read_text())["reason"],"HUMAN_VERIFICATION")
+        persist_hold(self.q,"OTHER")
+        self.assertEqual(json.loads(p.read_text())["reason"],"HUMAN_VERIFICATION")
     def test_browser_guard(self):
         page=Mock();page.url=URL
         composer=Mock();composer.count.return_value=1;composer.is_visible.return_value=True;composer.is_editable.return_value=True
