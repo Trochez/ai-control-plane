@@ -510,6 +510,12 @@ def worker(c,once=False):
     q=Queue(c)
     with lock(c["state_dir"]):
         q.recover()
+        batch_reconciler=None;last_batch_tick=0.0
+        try:
+            import normal_batches
+            if normal_batches.policy(c) is not None:batch_reconciler=normal_batches.Normal(q)
+        except Exception as e:
+            print("Normal batch reconciler initialization failed: "+type(e).__name__,file=sys.stderr,flush=True)
         fs={}
         def execute(f,j):
             try:
@@ -527,6 +533,11 @@ def worker(c,once=False):
                         print("Worker future failed: "+type(e).__name__,file=sys.stderr,flush=True)
                         q.finish(j,"INTERRUPTED",None,"","Worker future exception; inspect before retry")
             q.adaptive_tick()
+            now=time.monotonic()
+            if batch_reconciler is not None and now-last_batch_tick>=1.0:
+                last_batch_tick=now
+                try:batch_reconciler.tick()
+                except Exception as e:print("Normal batch reconciliation failed: "+type(e).__name__,file=sys.stderr,flush=True)
             # One thread per admitted job, no fixed executor ceiling. Transactional
             # claim is the authority on resource budget and workspace exclusion.
             while True:

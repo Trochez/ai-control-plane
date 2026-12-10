@@ -31,16 +31,20 @@ async function start(){
    stop("Seguimiento automático no armado. Consulta el lote en el chat.");return;
  }
  const deadline=Date.now()+1800000;
+ let failures=0;
  async function poll(){
    if(stopped)return;
    if(Date.now()>deadline){stop("Tiempo de seguimiento agotado. Resultados persistidos.");return;}
+   let claimAttempted=false;
    try{
      const s=unpack(await api.callTool("batch_status",{batch_id:batch}));
      if(stopped)return;
      if(s.batch_id!==batch)throw Error("Batch mismatch");
+     failures=0;
      status.textContent=s.state==="COMPLETE"?"Lote terminado; verificando entrega.":"En ejecución · "+s.total+" trabajos";
      if(s.review_acknowledged){stop("Resultados ya revisados.");return;}
      if(s.state==="COMPLETE"){
+       claimAttempted=true;
        const r=unpack(await api.callTool("batch_ui_claim",{batch_id:batch,ticket}));
        if(stopped)return;
        if(!r.claimed||r.batch_id!==batch||r.event_id!==s.event_id||typeof r.prompt!=="string"){
@@ -56,7 +60,14 @@ async function start(){
        return;
      }
      timer=setTimeout(poll,10000);
-   }catch(e){stop("Seguimiento interrumpido. Los resultados permanecen guardados; no se reintentará automáticamente.");}
+   }catch(e){
+     if(stopped)return;
+     if(claimAttempted){stop("Reclamo incierto. No se repetirá automáticamente; consulta el lote.");return;}
+     failures++;
+     const delay=Math.min(60000,10000*2**Math.min(failures-1,3));
+     status.textContent="Error temporal de consulta; reintento en "+delay/1000+" s. Resultados persistidos.";
+     timer=setTimeout(poll,delay);
+   }
  }
  await poll();
 }

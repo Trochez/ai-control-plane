@@ -67,6 +67,31 @@ class Test(unittest.TestCase):
         self.assertEqual(len(self.q.list()),2)
         b=self.submit()
         self.assertEqual(self.n.status(b)["state"],"SEALED")
+    def test_background_tick_completes_without_poll_and_survives_restart(self):
+        b=self.submit();self.complete()
+        restarted=Normal(self.q);restarted.tick()
+        status=restarted.status(b)
+        self.assertEqual(status["state"],"COMPLETE")
+        self.assertEqual(status["lifecycle"],"COMPLETE")
+        self.assertIsInstance(status["lifecycle_at"],float)
+        self.assertEqual(len(self.q.list()),2)
+    def test_background_tick_isolates_transient_batch_error(self):
+        first=self.submit("first");second=self.submit("second")
+        with patch.object(self.n,"recover",side_effect=[RuntimeError("temporary"),None]):self.n.tick()
+        self.assertEqual(self.n.status(second)["state"],"SEALED")
+        self.n.tick()
+        self.assertEqual(self.n.status(first)["state"],"SEALED")
+        self.assertEqual(len(self.q.list()),4)
+    def test_background_tick_handles_two_chats_and_expiry_without_duplicate_claims(self):
+        first=self.submit("chat-one");second=self.submit("chat-two",url=URL)
+        self.complete();self.complete();self.n.tick()
+        self.assertEqual(self.n.status(first)["state"],"COMPLETE")
+        self.assertEqual(self.n.status(second)["state"],"COMPLETE")
+        now=time.time()+1000
+        self.assertEqual(len(pending(self.n,now)),2)
+        claimed=[self.n.claim_browser(now=now),self.n.claim_browser(now=now)]
+        self.assertEqual({x["batch_id"] for x in claimed},{first,second})
+        self.assertIsNone(self.n.claim_browser(now=now))
     def test_no_browser_for_unregistered_chat(self):
         b=self.submit(url="https://chatgpt.com/c/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");self.complete();self.n.tick()
         self.assertEqual(self.n.status(b)["state"],"COMPLETE")

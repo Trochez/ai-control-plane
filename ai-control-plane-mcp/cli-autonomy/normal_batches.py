@@ -50,9 +50,14 @@ class Normal:
         self.d=Dispatch(self.l,q,self.spaces)
         with transaction(self.l.path) as d:
             d.execute("""CREATE TABLE IF NOT EXISTS normal_origin(batch TEXT PRIMARY KEY REFERENCES batches(id),
-                url TEXT,ack REAL,browser_state TEXT NOT NULL DEFAULT 'WAITING',browser_at REAL,ready_at REAL)""")
+                url TEXT,ack REAL,browser_state TEXT NOT NULL DEFAULT 'WAITING',browser_at REAL,ready_at REAL,
+                lifecycle TEXT NOT NULL DEFAULT 'CREATED',lifecycle_at REAL)""")
             if "ready_at" not in {x[1] for x in d.execute("PRAGMA table_info(normal_origin)")}:
                 d.execute("ALTER TABLE normal_origin ADD COLUMN ready_at REAL")
+            if "lifecycle" not in {x[1] for x in d.execute("PRAGMA table_info(normal_origin)")}:
+                d.execute("ALTER TABLE normal_origin ADD COLUMN lifecycle TEXT NOT NULL DEFAULT 'CREATED'")
+            if "lifecycle_at" not in {x[1] for x in d.execute("PRAGMA table_info(normal_origin)")}:
+                d.execute("ALTER TABLE normal_origin ADD COLUMN lifecycle_at REAL")
     def allowed(self,b):
         with transaction(self.l.path) as d:
             self.l._batch(d,OWNER,b)
@@ -83,14 +88,19 @@ class Normal:
             b=self.l._batch(d,OWNER,batch_id);origin=d.execute("SELECT * FROM normal_origin WHERE batch=?",(batch_id,)).fetchone()
             ids=[x[0] for x in d.execute("SELECT job FROM members WHERE batch=?",(batch_id,))]
             completed=d.execute("SELECT event_id,results FROM completion WHERE batch=?",(batch_id,)).fetchone()
-            if completed:d.execute("UPDATE normal_origin SET ready_at=COALESCE(ready_at,?) WHERE batch=?",(time.time(),batch_id))
+            phase="COMPLETE" if completed else b["state"]
+            now=time.time()
+            if phase!=origin["lifecycle"]:
+                d.execute("UPDATE normal_origin SET lifecycle=?,lifecycle_at=? WHERE batch=?",(phase,now,batch_id))
+            if completed:d.execute("UPDATE normal_origin SET ready_at=COALESCE(ready_at,?) WHERE batch=?",(now,batch_id))
         counts={}
         with source(self.q.path) as q:
             for j in ids:
                 r=q.execute("SELECT status FROM jobs WHERE id=?",(j,)).fetchone()
                 s=r[0] if r else "UNKNOWN";counts[s]=counts.get(s,0)+1
         out={"batch_id":batch_id,"state":b["state"],"total":len(ids),"counts":counts,
-             "review_acknowledged":origin["ack"] is not None,"browser_state":origin["browser_state"]}
+             "review_acknowledged":origin["ack"] is not None,"browser_state":origin["browser_state"],
+             "lifecycle":phase,"lifecycle_at":now if phase!=origin["lifecycle"] else origin["lifecycle_at"]}
         if completed:
             out.update(event_id=completed["event_id"],result_digest=hashlib.sha256(completed["results"].encode()).hexdigest())
         return out
@@ -127,7 +137,7 @@ class Normal:
             try:
                 self.recover(b)
                 self.status(b)
-            except ValueError:continue
+            except Exception:continue
     def claim_browser(self,now=None):
         """At most one local reminder attempt; no automatic resend on uncertainty."""
         now=time.time() if now is None else now
