@@ -586,11 +586,44 @@ def dispatch(q,legacy,r):
     m=r.get("method"); params=r.get("params",{}); name=params.get("name")
     import normal_batches
     batch_enabled=normal_batches.policy(q.c) is not None
+    ui_enabled=q.c.get("normal_batches_ui") is True and batch_enabled
+    if ui_enabled:
+        import normal_ui
+        if m=="initialize":
+            res=legacy.call(r)
+            if res and "result" in res:res["result"].setdefault("capabilities",{}).setdefault("resources",{})
+            return res
+        if m=="resources/list":
+            res=legacy.call(r)
+            if res and "result" in res:
+                if res["result"].get("nextCursor"):raise ValueError("Legacy paginated resources unsupported")
+                resources=res["result"].setdefault("resources",[])
+                if any(x["uri"]==normal_ui.URI for x in resources):raise ValueError("Resource collision")
+                resources.append(normal_ui.resource())
+                return res
+            if res and res.get("error",{}).get("code")==-32601:
+                return {"jsonrpc":"2.0","id":r.get("id"),"result":{"resources":[normal_ui.resource()]}}
+            return res
+        if m=="resources/read" and params.get("uri")==normal_ui.URI:
+            return {"jsonrpc":"2.0","id":r.get("id"),"result":normal_ui.read()}
+        if m=="tools/call" and name in {t["name"] for t in normal_ui.TOOLS}:
+            try:
+                watch=normal_ui.Watch(q)
+                a=params.get("arguments",{})
+                data=watch.render(**a) if name=="batch_watch" else watch.claim(**a)
+                ticket=data.pop("ticket",None)
+                result={"content":[{"type":"text","text":js(data)}],"structuredContent":data}
+                if ticket:result["_meta"]={"acp_ui_ticket":ticket}
+            except (ValueError,TypeError,KeyError):
+                result={"isError":True,"content":[{"type":"text","text":"UI continuation unavailable; use batch_status and manual review."}]}
+            return {"jsonrpc":"2.0","id":r.get("id"),"result":result}
     if m=="tools/list":
         res=legacy.call(r)
         if "result" in res:
             if res["result"].get("nextCursor"): raise ValueError("Legacy paginated list unsupported")
             exposed=TOOLS+([RECOVERY_TOOL] if recovery_controller.enabled(q.c) else [])+(normal_batches.TOOLS if batch_enabled else [])
+            if ui_enabled:
+                exposed=[dict(t,_meta={"ui":{"visibility":["model","app"]},"openai/widgetAccessible":True}) if t["name"]=="batch_status" else t for t in exposed]+normal_ui.TOOLS
             if set(t["name"] for t in res["result"]["tools"]) & set(t["name"] for t in exposed): raise ValueError("Tool name collision")
             res["result"]["tools"]+=exposed
         return res
@@ -608,6 +641,7 @@ def dispatch(q,legacy,r):
     if m=="tools/call" and batch_enabled and name in {t["name"] for t in normal_batches.TOOLS}:
         try:
             data=normal_batches.Normal(q).handlers()[name](**params.get("arguments",{}));result={"content":[{"type":"text","text":js(data)}]}
+            if ui_enabled:result["structuredContent"]=data
         except (ValueError,TypeError,KeyError):result={"isError":True,"content":[{"type":"text","text":"Batch request rejected: check membership, policy, arguments or completion."}]}
         return {"jsonrpc":"2.0","id":r.get("id"),"result":result}
     if m=="tools/call" and name in handlers:
