@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ACP Browser Bridge \u2014 Controlled UI Test",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local transport and explicitly armed one-shot test in registered chats.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwhV2Qe+MThq8DtTLE1/dp34kkng3rypHD36c/hV3g+KVG/ZwCtkixOMV9BiyP/kYUvYpLcR0MRSG/HTBCL1lXbxHOS8l3FKzoZnPLoTwFntYtVwvJWZtM/coORJQgNtHdLRG6ratkVXI5My5RZhb8/DSLdegzylzkSKVnrKq8XPcu5CXEKps6aD9h2HytM4XeaYjHeK3PWtt/TFv0CUXJzz6HRZGFVYyBAIuIXi9uMGeOY7Sc8q3ZicYVum1PpDzb6Uehr8db8q9+Qx07Gc1ImirLPnnpAGSnxN7m+KOYY9sHHHQeugh9XRGdtmZZdSJ431a+l51k7A4Jfp6f7+tLwIDAQAB",
   "permissions": [
