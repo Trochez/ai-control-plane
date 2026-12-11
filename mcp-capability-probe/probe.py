@@ -6,7 +6,7 @@ LEGACY="2025-11-25"
 OLD="2025-06-18"
 EXT="io.modelcontextprotocol/tasks"
 PREFIX="io.modelcontextprotocol/"
-INFO={"name":"acp-capability-probe","version":"0.1.0"}
+INFO={"name":"acp-capability-probe","version":"0.1.1"}
 DELAY=15
 LIMIT=32
 MAX_LINE=65536
@@ -25,7 +25,8 @@ def result(text, **fields):
     return {"content":[{"type":"text","text":text}],"isError":False,**fields}
 
 class Probe:
-    def __init__(self,path,clock=time.time,sleep=time.sleep):
+    def __init__(self,path,clock=time.time,sleep=time.sleep,legacy_only=False):
+        self.legacy_only=legacy_only
         self.db=sqlite3.connect(path)
         self.db.execute("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at REAL, instance TEXT, event TEXT, detail TEXT)")
         self.db.commit()
@@ -79,9 +80,15 @@ class Probe:
                 self.record("legacy_initialize",version=self.legacy,client_tasks_declared=self.legacy_declared)
                 x={"protocolVersion":self.legacy,"capabilities":self.caps(self.legacy),"serverInfo":INFO}
             elif m=="server/discover":
+                if self.legacy_only:
+                    self.record("legacy_only_discover_rejected")
+                    raise Fault(-32601,"Method not found")
                 self.record("discover",modern_version=modern,extension_declared=declared)
                 x={"resultType":"complete","supportedVersions":[MODERN,LEGACY,OLD],"capabilities":self.caps(MODERN),"_meta":{PREFIX+"serverInfo":INFO}}
             else:
+                if modern and self.legacy_only:
+                    self.record("legacy_only_modern_rejected")
+                    raise Fault(-32022,"Unsupported protocol version",{"supported":[LEGACY,OLD]})
                 if v is not None and not modern:
                     raise Fault(-32022,"Unsupported modern protocol version",{"supported":[MODERN,LEGACY,OLD]})
                 if not modern and not self.initialized:raise Fault(-32000,"Initialize first")
@@ -147,13 +154,14 @@ def main():
     a=argparse.ArgumentParser()
     a.add_argument("--audit",type=pathlib.Path,default=pathlib.Path(__file__).with_name("probe-audit.sqlite3"))
     a.add_argument("--report",action="store_true")
+    a.add_argument("--legacy-only",action="store_true",help="Advertise legacy MCP only; no modern discovery")
     args=a.parse_args()
     if args.report:
         if not args.audit.exists():print("NO_EVIDENCE");return
         with sqlite3.connect(args.audit.as_uri()+"?mode=ro",uri=True) as db:
             print(json.dumps([{"at":iso(t),"instance":i,"event":e,"detail":json.loads(d)} for t,i,e,d in db.execute("SELECT at,instance,event,detail FROM events ORDER BY id DESC LIMIT 100")],indent=2))
         return
-    probe=Probe(args.audit)
+    probe=Probe(args.audit,legacy_only=args.legacy_only)
     try:
         while True:
             line=sys.stdin.buffer.readline(MAX_LINE+1)
