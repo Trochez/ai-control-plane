@@ -1,0 +1,42 @@
+{
+  "gate": "GO-HUMAN-REVIEW-UI",
+  "scope": "isolated browser simulation; no native delivery or live challenge",
+  "source": "operator-supplied four screenshots",
+  "observations": [
+    {
+      "state": "HUMAN_REQUIRED",
+      "paused": true,
+      "confirmation": null
+    },
+    {
+      "state": "REVIEW_RECORDED",
+      "paused": true,
+      "incident_id": "delivery|2026-12-11T17:35:15.391Z|SIMULATED-1",
+      "confirmed_at": "2026-12-11T17:35:57.304Z"
+    },
+    {
+      "state": "REVIEW_RECORDED",
+      "paused": true,
+      "incident_id": "delivery|2026-12-11T17:36:14.854Z|SIMULATED-2",
+      "confirmed_at": "2026-12-11T17:36:21.845Z"
+    },
+    {
+      "state": "REVIEW_RECORDED",
+      "paused": true,
+      "incident_id": "delivery|2026-12-11T17:36:39.352Z|SIMULATED-3",
+      "confirmed_at": "2026-12-11T17:36:48.981Z"
+    }
+  ],
+  "limits": [
+    "Screenshots establish visible alert and distinct recorded confirmations, not authentication or authorization to resume.",
+    "Intermediate unconfirmed states for incidents 2 and 3 not shown; invalidation covered by automated fixture tests.",
+    "No automatic popup, live recovery, or autonomous delivery qualified."
+  ],
+  "connection": {
+    "source": "operator-provided native probe",
+    "latency_ms": 169,
+    "browser_hold": true,
+    "pending_test_batches": 10,
+    "mode": "READ_ONLY"
+  }
+}
