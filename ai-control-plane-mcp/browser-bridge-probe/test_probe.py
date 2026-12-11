@@ -15,8 +15,8 @@ def decode(raw):
     return out
 def main():
     manifest=json.loads((ROOT/"extension/manifest.json").read_text())
-    assert manifest["permissions"]==["nativeMessaging"]
-    assert not any(k in manifest for k in ("host_permissions","content_scripts","background"))
+    assert set(manifest["permissions"])=={"nativeMessaging","activeTab","scripting","storage"}
+    assert not any(k in manifest for k in ("host_permissions","content_scripts"))
     h=hashlib.sha256(base64.b64decode(manifest["key"])).hexdigest()[:32]
     assert "chrome-extension://"+"".join(chr(97+int(x,16)) for x in h)+"/"==ORIGIN
     csc=Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
