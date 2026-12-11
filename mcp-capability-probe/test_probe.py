@@ -55,6 +55,19 @@ class Tests(unittest.TestCase):
     def test_capacity(self):
         for i in range(LIMIT):self.modern("tools/call",{"name":"async_probe"})
         self.assertIn("error",self.modern("tools/call",{"name":"async_probe"}))
+    def test_legacy_only_discover_fallback(self):
+        self.p.legacy_only=True
+        self.assertEqual(self.modern("server/discover")["error"]["code"],-32601)
+        self.assertEqual(self.legacy()["protocolVersion"],LEGACY)
+        self.assertEqual(self.rpc("tools/list")["result"]["tools"][1]["execution"]["taskSupport"],"required")
+    def test_legacy_only_reject_modern(self):
+        self.p.legacy_only=True
+        self.assertEqual(self.modern("tools/call",{"name":"capability_report"})["error"]["code"],-32022)
+    def test_legacy_only_augmented_task(self):
+        self.p.legacy_only=True
+        self.legacy()
+        task=self.rpc("tools/call",{"name":"async_probe","task":{}})["result"]["task"]
+        self.assertEqual(self.rpc("tasks/result",{"taskId":task["taskId"]})["result"]["content"][0]["text"],"ACP_NATIVE_ASYNC_PROBE_OK")
     def test_real_stdio(self):
         request={"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{PREFIX+"protocolVersion":MODERN,PREFIX+"clientCapabilities":{"extensions":{EXT:{}}}}}}
         p=subprocess.run([sys.executable,"-B",str(pathlib.Path(__file__).with_name("probe.py")),"--audit",str(self.path)],input=json.dumps(request)+"\n",text=True,capture_output=True,timeout=5,check=True)
