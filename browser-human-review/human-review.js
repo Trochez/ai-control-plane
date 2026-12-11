@@ -10,7 +10,7 @@
  }
  function view(c){
   const i=incident(c);
-  if(!i)return {state:"NONE"};
+  if(!i)return {state:c.delivery_status?.reason==="BROWSER_HOLD"?"HOLD_ACTIVE":"NONE"};
   const reviewed=c.human_review?.incident_id===i.id;
   return {state:reviewed?"REVIEW_RECORDED":"HUMAN_REQUIRED",incident:i};
  }
@@ -40,8 +40,9 @@
   let current=null;
   async function refresh(){
    const v=view(await api.storage.local.get(keys));current=v.incident?.id||null;
-   panel.hidden=v.state==="NONE";button.disabled=v.state!=="HUMAN_REQUIRED";
-   body.textContent=v.state==="REVIEW_RECORDED"?"Confirmación registrada. La entrega permanece protegida hasta validar la recuperación.":"Abre el chat afectado y completa personalmente la verificación. No se reintentará el envío automáticamente.";
+   panel.hidden=v.state==="NONE";button.disabled=v.state!=="HUMAN_REQUIRED";button.hidden=v.state==="HOLD_ACTIVE";
+   title.textContent=v.state==="HOLD_ACTIVE"?"ENTREGA SUSPENDIDA":"ACCIÓN HUMANA REQUERIDA";
+   body.textContent=v.state==="HOLD_ACTIVE"?"El host mantiene una protección previa. Esto no demuestra que exista una verificación humana en este momento. La entrega sigue suspendida.":v.state==="REVIEW_RECORDED"?"Confirmación registrada. La entrega permanece protegida hasta validar la recuperación.":"Abre el chat afectado y completa personalmente la verificación. No se reintentará el envío automáticamente.";
   }
   button.addEventListener("click",async()=>{if(current)await confirm(api,current);await refresh()});
   api.storage.onChanged.addListener(()=>void refresh().catch(()=>{}));void refresh().catch(()=>{});
