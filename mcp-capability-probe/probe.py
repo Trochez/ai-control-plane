@@ -6,7 +6,7 @@ LEGACY="2025-11-25"
 OLD="2025-06-18"
 EXT="io.modelcontextprotocol/tasks"
 PREFIX="io.modelcontextprotocol/"
-INFO={"name":"acp-capability-probe","version":"0.1.1"}
+INFO={"name":"acp-capability-probe","version":"0.1.2"}
 DELAY=15
 LIMIT=32
 MAX_LINE=65536
@@ -73,11 +73,22 @@ class Probe:
                 if m=="notifications/initialized" and self.legacy:self.initialized=True
                 return None
             if m=="initialize":
-                if self.legacy is not None:raise Fault(-32600,"Already initialized")
                 requested=p.get("protocolVersion")
-                self.legacy=requested if requested in (OLD,LEGACY) else LEGACY
-                self.legacy_declared=isinstance(obj(p.get("capabilities")).get("tasks"),dict)
-                self.record("legacy_initialize",version=self.legacy,client_tasks_declared=self.legacy_declared)
+                negotiated=requested if requested in (OLD,LEGACY) else LEGACY
+                declared_legacy=isinstance(obj(p.get("capabilities")).get("tasks"),dict)
+                if self.legacy is not None:
+                    # Dedicated private diagnostic stdio process may be reused by the tunnel.
+                    # Accept only the same negotiated version; no cross-version task access.
+                    if negotiated!=self.legacy:
+                        self.record("legacy_reinitialize_conflict")
+                        raise Fault(-32600,"Conflicting protocol initialization")
+                    self.legacy_declared=declared_legacy
+                    self.initialized=False
+                    self.record("legacy_reinitialize",version=self.legacy,client_tasks_declared=self.legacy_declared)
+                else:
+                    self.legacy=negotiated
+                    self.legacy_declared=declared_legacy
+                    self.record("legacy_initialize",version=self.legacy,client_tasks_declared=self.legacy_declared)
                 x={"protocolVersion":self.legacy,"capabilities":self.caps(self.legacy),"serverInfo":INFO}
             elif m=="server/discover":
                 if self.legacy_only:
