@@ -1,5 +1,5 @@
 """Run on Windows; compiles in a temporary directory, no registration."""
-import base64,hashlib,json,os,shutil,struct,subprocess,sys,tempfile
+import queue,threading,time,base64,hashlib,json,os,shutil,struct,subprocess,sys,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 ORIGIN="chrome-extension://ednfaoacnohfhldfgmpgjmnbkohnmfdk/"
@@ -39,5 +39,22 @@ def main():
         assert r.returncode==3 and not r.stdout
         r=call(struct.pack("<I",4097));assert r.returncode==0 and not r.stdout
         r=call(struct.pack("<I",3)+b"xxx");assert decode(r.stdout)==[{"ok":False,"error":"PROBE_FAILED"}]
+        proc=subprocess.Popen([str(exe),ORIGIN],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        q=queue.Queue()
+        def receive():
+            h=proc.stdout.read(4)
+            q.put(json.loads(proc.stdout.read(struct.unpack("<I",h)[0])) if len(h)==4 else None)
+        try:
+            for _ in range(2):
+                start=time.monotonic()
+                threading.Thread(target=receive,daemon=True).start()
+                proc.stdin.write(frame(req));proc.stdin.flush()
+                reply=q.get(timeout=3)
+                assert reply and reply["nonce"]==nonce and reply["ok"]
+                print("OPEN_PIPE_PASS",round((time.monotonic()-start)*1000),"ms")
+        finally:
+            proc.stdin.close()
+            try:proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
         print("PASS manifest_scope stable_id compile live_db nonce reject_send reject_nonce reject_origin oversized_frame malformed_json")
 if __name__=="__main__":main()
