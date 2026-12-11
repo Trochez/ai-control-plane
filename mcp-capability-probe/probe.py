@@ -6,10 +6,12 @@ LEGACY="2025-11-25"
 OLD="2025-06-18"
 EXT="io.modelcontextprotocol/tasks"
 PREFIX="io.modelcontextprotocol/"
-INFO={"name":"acp-capability-probe","version":"0.1.2"}
+INFO={"name":"acp-capability-probe","version":"0.1.3"}
 DELAY=15
 LIMIT=32
 MAX_LINE=65536
+POLL_DURATIONS={"P01":15,"P02":60,"P03":120,"P04":300,"P05":600,"P06":1200}
+POLL_WAIT=10
 
 class Fault(Exception):
     def __init__(self,code,message,data=None):
@@ -36,6 +38,7 @@ class Probe:
         self.initialized=False
         self.legacy_declared=False
         self.tasks={}
+        self.poll_run=None
     def record(self,event,**details):
         # Only server-generated enumerations and booleans. No raw RPC, credentials, prompts or IDs.
         with self.db:
@@ -50,7 +53,40 @@ class Probe:
         a={"name":"capability_report","description":"Read this connection's protocol and declared Tasks capability; no external actions.","inputSchema":{"type":"object","properties":{},"additionalProperties":False},"annotations":{"readOnlyHint":True}}
         b={"name":"async_probe","description":"Run one harmless fixed 15-second synthetic protocol test. Does not execute jobs or send chat messages.","inputSchema":{"type":"object","properties":{},"additionalProperties":False},"annotations":{"readOnlyHint":True}}
         if v==LEGACY:b["execution"]={"taskSupport":"required"}
-        return [a,b] if v!=OLD else [a]
+        start={"name":"poll_probe_start","description":"Start one fixed-duration synthetic timing experiment; no external work, browser actions or messages. Choose a case P01..P06. Do not repeat after completion or after the turn ends.","inputSchema":{"type":"object","properties":{"case":{"type":"string","enum":list(POLL_DURATIONS)}},"required":["case"],"additionalProperties":False},"annotations":{"readOnlyHint":True}}
+        wait={"name":"poll_probe_wait","description":"Observe an existing synthetic experiment; waits at most ten seconds. Stop on terminal state, error or host limit. Does not initiate a new turn.","inputSchema":{"type":"object","properties":{"run_id":{"type":"string"}},"required":["run_id"],"additionalProperties":False},"annotations":{"readOnlyHint":True}}
+        return ([a,b] if v!=OLD else [a])+[start,wait]
+    def polling(self,name,args):
+        if not isinstance(args,dict):raise Fault(-32602,"Invalid arguments")
+        if name=="poll_probe_start":
+            if set(args)!={"case"} or not isinstance(args["case"],str) or args["case"] not in POLL_DURATIONS:raise Fault(-32602,"Invalid case")
+            case=args["case"]
+            if self.poll_run and self.clock()<self.poll_run["deadline"]:
+                if case!=self.poll_run["case"]:raise Fault(-32602,"Another experiment is active")
+                return self.poll_snapshot(self.poll_run)
+            now=self.clock()
+            self.poll_run={"id":secrets.token_hex(24),"case":case,"started":now,"deadline":now+POLL_DURATIONS[case],"calls":0}
+            self.record("poll_start",case=case,tag=self.poll_tag(self.poll_run),duration=POLL_DURATIONS[case])
+            return self.poll_snapshot(self.poll_run)
+        if set(args)!={"run_id"} or not self.poll_run or args["run_id"]!=self.poll_run["id"]:raise Fault(-32602,"Unknown experiment")
+        run=self.poll_run
+        before=self.clock()
+        if before<run["deadline"]:
+            run["calls"]+=1
+            # Fixed wall-clock deadline and bounded calls, never extended by polling.
+            if run["calls"]>POLL_DURATIONS[run["case"]]+2:
+                self.record("poll_limit",case=run["case"],tag=self.poll_tag(run))
+                raise Fault(-32602,"Experiment call budget reached")
+            self.sleep(min(POLL_WAIT,max(0,run["deadline"]-before)))
+        data=self.poll_snapshot(run)
+        self.record("poll_observation",case=run["case"],tag=self.poll_tag(run),state=data["state"],calls=run["calls"],elapsed=data["elapsed_seconds"],waited=round(max(0,self.clock()-before),3))
+        return data
+    def poll_tag(self,run):
+        return hashlib.sha256(run["id"].encode()).hexdigest()[:12]
+    def poll_snapshot(self,run):
+        now=self.clock()
+        done=now>=run["deadline"]
+        return {"run_id":run["id"],"case":run["case"],"duration_seconds":POLL_DURATIONS[run["case"]],"elapsed_seconds":round(max(0,now-run["started"]),3),"poll_calls":run["calls"],"state":"COMPLETE" if done else "PENDING","result":"ACP_POLL_PROBE_OK" if done else None,"reactivation_support":"NOT_PROVEN"}
     def state(self,t,modern):
         now=self.clock()
         status="cancelled" if t["cancelled"] else "completed" if now>=t["created"]+DELAY else "working"
@@ -110,8 +146,11 @@ class Probe:
                     x=complete({"tools":self.tools(ver)})
                 elif m=="tools/call":
                     name=p.get("name")
-                    if p.get("arguments",{})!={}:raise Fault(-32602,"No arguments accepted")
-                    if name=="capability_report":
+                    if name in ("poll_probe_start","poll_probe_wait"):
+                        data=self.polling(name,p.get("arguments",{}))
+                        x=complete(result(json.dumps(data),structuredContent=data))
+                    elif p.get("arguments",{})!={}:raise Fault(-32602,"No arguments accepted")
+                    elif name=="capability_report":
                         data={"protocol":ver,"modern_extension_declared":declared if modern else None,"legacy_client_tasks_declared":self.legacy_declared if not modern else None,"legacy_requester_support":"NOT_PROVEN","reactivation_support":"NOT_PROVEN","instance":self.instance}
                         self.record("report",version=ver,extension_declared=declared)
                         x=complete(result(json.dumps(data),structuredContent=data))
