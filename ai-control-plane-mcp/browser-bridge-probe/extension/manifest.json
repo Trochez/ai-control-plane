@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "ACP Browser Bridge — Transport Probe",
+  "version": "0.1.0",
+  "description": "Read-only local ACP transport qualification; no ChatGPT page access.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwhV2Qe+MThq8DtTLE1/dp34kkng3rypHD36c/hV3g+KVG/ZwCtkixOMV9BiyP/kYUvYpLcR0MRSG/HTBCL1lXbxHOS8l3FKzoZnPLoTwFntYtVwvJWZtM/coORJQgNtHdLRG6ratkVXI5My5RZhb8/DSLdegzylzkSKVnrKq8XPcu5CXEKps6aD9h2HytM4XeaYjHeK3PWtt/TFv0CUXJzz6HRZGFVYyBAIuIXi9uMGeOY7Sc8q3ZicYVum1PpDzb6Uehr8db8q9+Qx07Gc1ImirLPnnpAGSnxN7m+KOYY9sHHHQeugh9XRGdtmZZdSJ431a+l51k7A4Jfp6f7+tLwIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}
