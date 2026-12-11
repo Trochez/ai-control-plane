@@ -1,0 +1,14 @@
+{
+  "gate": "GO-BROWSER-TRANSPORT",
+  "source": "operator-reported browser popup",
+  "version": "0.1.1",
+  "latency_ms": 143,
+  "ok": true,
+  "protocol": 1,
+  "nonce": "c845fe58-983d-41cc-aa31-9bf8310347a7",
+  "pending_test_batches": 10,
+  "browser_hold": true,
+  "mode": "READ_ONLY",
+  "recorded_utc": "2026-12-11T05:40:52.090475+00:00",
+  "scope": "browser transport only; no chat send verified"
+}
