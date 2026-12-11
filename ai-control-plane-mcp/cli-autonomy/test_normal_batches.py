@@ -47,6 +47,21 @@ class Test(unittest.TestCase):
         self.assertEqual(len(self.q.list()),2)
         for url in ("https://evil.example/c/6b138f2f-0418-83e9-83f4-3a394d2dcda5","https://chatgpt.com/","https://chatgpt.com@evil.example/c/6b138f2f-0418-83e9-83f4-3a394d2dcda5",URL+"?redirect=evil"):
             with self.assertRaises(ValueError):chat_url(url)
+    def test_extension_route_exclusive_and_immutable(self):
+        self.c["workspaces"]["test"]=self.c["workspaces"]["a"]
+        self.c["normal_batches"]["workspaces"]=["test"]
+        self.q=bridge.Queue(self.c);self.q.heartbeat();self.n=Normal(self.q)
+        nodes=[{"name":"one","workspace":"test","prompt":"ONE"}]
+        b=self.n.submit(nodes,"extension-new",origin_url=URL,browser_resume=True)["batch_id"]
+        self.assertEqual(self.n.submit(nodes,"extension-new",origin_url=URL,browser_resume=True)["batch_id"],b)
+        with self.assertRaises(ValueError):self.n.submit(nodes,"extension-new",origin_url=URL)
+        with self.assertRaises(ValueError):self.n.submit(nodes,"wrong-origin",origin_url=None,browser_resume=True)
+        bridge.run_job(self.q,self.q.claim());self.n.tick()
+        s=self.n.status(b);self.assertEqual(s["state"],"COMPLETE");self.assertEqual(s["browser_state"],"EXTENSION_ONLY")
+        self.assertIsNone(self.n.claim_browser(now=time.time()+10000))
+        old=self.n.submit(nodes,"legacy",origin_url=URL)["batch_id"]
+        with self.assertRaises(ValueError):self.n.submit(nodes,"legacy",origin_url=URL,browser_resume=True)
+        self.assertNotEqual(old,b)
     def test_bridge_discovery_and_rpc(self):
         class Legacy:
             def call(self,r):return {"result":{"tools":[{"name":"legacy"+str(i)} for i in range(31)]}}
