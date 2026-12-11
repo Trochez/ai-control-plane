@@ -8,12 +8,12 @@ from pathlib import Path
 from batch_events import transaction
 from normal_batches import Normal,OWNER,spec,S
 
-URI="ui://acp/normal-batch-watch-v3.html"
+URI="ui://acp/normal-batch-watch-v4.html"
 MIME="text/html;profile=mcp-app"
 TOOLS=[
  dict(spec("batch_watch","Render a bounded same-chat batch monitor AFTER batch_submit. Call only in the originating normal chat. Set auto_resume=true only if the user explicitly requested automatic continuation in this chat. Never guarantees closed-chat wakeup.",{"batch_id":S,"auto_resume":{"type":"boolean"}},["batch_id"]),
       _meta={"ui":{"resourceUri":URI},"openai/outputTemplate":URI}),
- dict(spec("batch_ui_claim","Internal UI: claim a single completion follow-up for the explicitly armed batch. Never call on behalf of the widget or synthesize receipt.",{"batch_id":S,"ticket":S},["batch_id","ticket"]),
+ dict(spec("batch_ui_claim","Internal UI: claim a single completion follow-up for the explicitly armed batch. Never call on behalf of the widget or synthesize receipt.",{"batch_id":S,"ticket":S,"client_version":{"type":"string","enum":["4"]},"transport":{"type":"string","enum":["mcp-apps","compat"]}},["batch_id","ticket"]),
       _meta={"ui":{"visibility":["app"]},"openai/widgetAccessible":True,"openai/visibility":"private"}),
  dict(spec("batch_ui_trace","Internal UI diagnostics only; records bounded host observations, never confirms delivery.",{"batch_id":S,"ticket":S,"phase":{"type":"string","enum":["INITIALIZED","POLL_ERROR","CLAIM_ATTEMPT","CLAIM_DENIED","CLAIM_UNCERTAIN","SEND_ATTEMPT","HOST_RETURNED","HOST_ERROR","TEARDOWN"]},"transport":{"type":"string","enum":["mcp-apps","compat"]}},["batch_id","ticket","phase","transport"]),
       _meta={"ui":{"visibility":["app"]},"openai/widgetAccessible":True,"openai/visibility":"private"})
@@ -71,7 +71,9 @@ class Watch:
                 ON CONFLICT(batch) DO UPDATE SET digest=excluded.digest,armed=excluded.armed,expires=excluded.expires""",(batch_id,digest,now,now+1800))
             d.execute("INSERT INTO normal_ui_trace VALUES(?,?,?,?,?,?,1)",(batch_id,digest,"SERVER_ARMED","server",now,now))
         return dict(out,auto_resume=True,ticket=ticket)
-    def claim(self,batch_id,ticket):
+    def claim(self,batch_id,ticket,client_version=None,transport=None):
+        if (client_version,transport)!=(None,None) and (client_version!="4" or transport not in ("mcp-apps","compat")):
+            raise ValueError("Invalid client diagnostics")
         self.n.allowed(batch_id)
         if not isinstance(ticket,str) or len(ticket)!=64:raise ValueError("Invalid ticket")
         s=self.n.status(batch_id)
@@ -88,4 +90,6 @@ class Watch:
             d.execute("UPDATE normal_ui_ticket SET claimed=? WHERE batch=?",(now,batch_id))
             d.execute("UPDATE normal_origin SET browser_state='UI_CLAIMED' WHERE batch=?",(batch_id,))
             d.execute("INSERT INTO normal_ui_trace VALUES(?,?,?,?,?,?,1)",(batch_id,r["digest"],"SERVER_CLAIMED","server",now,now))
+            if client_version=="4":
+                d.execute("INSERT INTO normal_ui_trace VALUES(?,?,?,?,?,?,1)",(batch_id,r["digest"],"CLIENT_CLAIM_V4",transport,now,now))
         return {"claimed":True,"batch_id":batch_id,"event_id":s["event_id"],"prompt":"ACP: ha terminado el lote "+batch_id+". Recupera todas las paginas de batch_results, comprueba la evidencia, confirma con batch_ack cuando hayas revisado todo y continua solo si corresponde. No repitas los trabajos. Evento "+s["event_id"]+"."}

@@ -26,6 +26,15 @@ class UI(unittest.TestCase):
             self.assertEqual([tuple(r) for r in d.execute("SELECT phase,transport,count FROM normal_ui_trace WHERE batch=? ORDER BY first_at",(b,))],[("SERVER_ARMED","server",1),("SERVER_CLAIMED","server",1)])
         self.assertFalse(self.n.status(b)["review_acknowledged"])
         with self.assertRaises(ValueError):w.render(b,True)
+    def test_v4_claim_records_transport_without_extra_rpc(self):
+        b=self.submit();w=self.ui();t=w.render(b,True)["ticket"]
+        self.complete()
+        with self.assertRaises(ValueError):w.claim(b,t,client_version="4",transport="invalid")
+        self.assertTrue(w.claim(b,t,client_version="4",transport="compat")["claimed"])
+        self.assertFalse(w.claim(b,t,client_version="4",transport="compat")["claimed"])
+        with transaction(w.l.path) as d:
+            self.assertEqual(tuple(d.execute("SELECT phase,transport,count FROM normal_ui_trace WHERE batch=? AND phase='CLIENT_CLAIM_V4'",(b,)).fetchone()),("CLIENT_CLAIM_V4","compat",1))
+        self.assertFalse(self.n.status(b)["review_acknowledged"])
     def test_opt_in_registered_expiry_and_ack(self):
         b=self.submit();w=self.ui();self.assertFalse(w.render(b)["auto_resume"])
         t=w.render(b,True)["ticket"];new=w.render(b,True)["ticket"];self.assertNotEqual(t,new)
