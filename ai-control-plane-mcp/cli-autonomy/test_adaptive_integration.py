@@ -46,6 +46,31 @@ class AdaptiveIntegration(unittest.TestCase):
         with patch.object(q.admission,"observe",return_value=replace(stale,sampled=time.time()-30)):
             self.assertIsNone(q.claim())
         self.assertEqual(q.status(jobs[0]["id"])["status"],"QUEUED")
+    def test_idle_low_memory_opt_in(self):
+        g=1024**3
+        self.c["adaptive_scheduler"]["low_memory_workspaces"]=["w0","w1"]
+        self.c["workload_profiles"]={}
+        q,jobs=self.queue(2)
+        def sample(available,cpu=3):
+            return adaptive_resources.Snapshot(16,cpu,16*g,int(available*g),100*g,sampled=time.time())
+        for snap in (sample(3.9),sample(4.1),sample(4.5,99)):
+            with patch.object(q.admission,"observe",return_value=snap):self.assertIsNone(q.claim())
+        with patch.object(q.admission,"observe",side_effect=lambda p:sample(4.5)):
+            first=q.claim();self.assertEqual(first["id"],jobs[0]["id"])
+            self.assertIsNone(q.claim())
+            q.finish(first,"SUCCEEDED",0,"OK","")
+            self.assertEqual(q.claim()["id"],jobs[1]["id"])
+        self.assertIsNone(q.policy.maximum)
+    def test_low_memory_default_and_scope(self):
+        g=1024**3
+        self.c["adaptive_scheduler"]["low_memory_workspaces"]=["w1"]
+        self.c["workload_profiles"]={}
+        q,jobs=self.queue(1)
+        snap=adaptive_resources.Snapshot(16,3,16*g,int(4.5*g),100*g,sampled=time.time())
+        with patch.object(q.admission,"observe",return_value=snap):self.assertIsNone(q.claim())
+        from adaptive_policy import parse_adaptive_policy,PolicyError
+        self.c["adaptive_scheduler"]["low_memory_workspaces"]=["not-configured"]
+        with self.assertRaises(PolicyError):parse_adaptive_policy(self.c)
     def test_reservation_and_workspace_serialization(self):
         q,jobs=self.queue(1)
         other=q.submit("w0","second","adaptive-other")

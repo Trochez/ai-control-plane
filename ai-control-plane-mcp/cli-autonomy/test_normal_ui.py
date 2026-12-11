@@ -22,6 +22,8 @@ class UI(unittest.TestCase):
         self.assertFalse(w.claim(b,"0"*64)["claimed"])
         r=w.claim(b,t);self.assertTrue(r["claimed"]);self.assertEqual(r["batch_id"],b)
         self.assertFalse(normal_ui.Watch(self.q).claim(b,t)["claimed"])
+        with transaction(w.l.path) as d:
+            self.assertEqual([tuple(r) for r in d.execute("SELECT phase,transport,count FROM normal_ui_trace WHERE batch=? ORDER BY first_at",(b,))],[("SERVER_ARMED","server",1),("SERVER_CLAIMED","server",1)])
         self.assertFalse(self.n.status(b)["review_acknowledged"])
         with self.assertRaises(ValueError):w.render(b,True)
     def test_opt_in_registered_expiry_and_ack(self):
@@ -48,7 +50,7 @@ class UI(unittest.TestCase):
         with self.assertRaises(ValueError):w.trace(b,t,"FAKE_ACK","mcp-apps")
         for _ in range(2):self.assertTrue(w.trace(b,t,"INITIALIZED","mcp-apps")["recorded"])
         with transaction(w.l.path) as d:
-            r=d.execute("SELECT count,phase FROM normal_ui_trace WHERE batch=?",(b,)).fetchone()
+            r=d.execute("SELECT count,phase FROM normal_ui_trace WHERE batch=? AND phase='INITIALIZED'",(b,)).fetchone()
             self.assertEqual(tuple(r),(2,"INITIALIZED"))
         self.assertFalse(self.n.status(b)["review_acknowledged"])
     def test_private_ticket_and_resource(self):

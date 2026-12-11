@@ -1,10 +1,10 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 body{font:14px system-ui,sans-serif;color:inherit;background:transparent;margin:12px}h3{font-size:16px;margin:0 0 8px}p{margin:8px 0}button{font:inherit;padding:8px 12px;border:1px solid #888;border-radius:8px;background:transparent;color:inherit}#id{font-size:12px;overflow-wrap:anywhere}#state{font-weight:600}
-</style></head><body><h3>ACP · Lote delegado</h3><p id="id"></p><p id="state" role="status">Conectando al anfitrión...</p><p>Solo se solicita una continuación después de que finalice el lote completo. Esta vista debe permanecer activa; no es una notificación persistente.</p><button id="stop" type="button">Detener seguimiento</button>
+</style></head><body><h3>ACP · Lote delegado V3</h3><p id="id"></p><p id="diagnostic" role="status">V3 · Esperando datos del anfitrión.</p><p id="state" role="status">Conectando al anfitrión...</p><p>Solo se solicita una continuación después de que finalice el lote completo. Esta vista debe permanecer activa; no es una notificación persistente.</p><button id="stop" type="button">Detener seguimiento</button>
 <script>
 (() => {
 "use strict";
-const status = document.getElementById("state"), id = document.getElementById("id");
+const status = document.getElementById("state"), id = document.getElementById("id"), diagnostic=document.getElementById("diagnostic");
 let stopped=false,started=false,timer=null,initTimer=null,readyTimer=null,standard=null,standardPending=false;
 const stop = msg => {stopped=true;clearTimeout(timer);clearTimeout(initTimer);clearTimeout(readyTimer);status.textContent=msg;};
 document.getElementById("stop").addEventListener("click",()=>stop("Seguimiento detenido. Los resultados permanecen guardados."));
@@ -48,7 +48,7 @@ function connect(){
    if(m.id===1&&typeof e.origin==="string"&&e.origin!=="null")hostOrigin=e.origin;
    if(m.error)r.reject(Error("Host RPC error"));else r.resolve(m.result);
  });
- rpc("ui/initialize",{appInfo:{name:"ACP batch watch",version:"2.0.0"},appCapabilities:{},protocolVersion:"2026-01-26"},45000).then(r=>{
+ rpc("ui/initialize",{appInfo:{name:"ACP batch watch",version:"3.0.0"},appCapabilities:{},protocolVersion:"2026-01-26"},45000).then(r=>{
    if(!r||r.protocolVersion!=="2026-01-26")throw Error("Unsupported protocol");
    post({method:"ui/notifications/initialized"});
    standard={callTool:(name,args)=>rpc("tools/call",{name,arguments:args}),sendFollowUpMessage:({prompt})=>rpc("ui/message",{role:"user",content:[{type:"text",text:prompt}]})};
@@ -56,8 +56,9 @@ function connect(){
 }
 async function start(){
  if(stopped||started)return;
- if(standardPending)return;
  const legacy=window.openai;
+ const legacyReady=!!(legacy?.toolOutput?.batch_id&&typeof legacy.callTool==="function"&&typeof legacy.sendFollowUpMessage==="function");
+ if(standardPending&&!legacyReady)return;
  const useStandard=!!(standard&&standardResult?.structuredContent?.batch_id);
  function bounded(p,ms=15000){
    let t;return Promise.race([p,new Promise((_,reject)=>{t=setTimeout(()=>reject(Error("Host timeout")),ms);})]).finally(()=>clearTimeout(t));
@@ -73,13 +74,17 @@ async function start(){
  if(!data||!data.batch_id)return;
  const ticketFrom=m=>m?.acp_ui_ticket??m?.mcp_tool_result?._meta?.acp_ui_ticket??m?.call_tool_result?._meta?.acp_ui_ticket;
  const batch=data.batch_id,ticket=ticketFrom(meta)??(legacy?.toolOutput?.batch_id===data.batch_id?ticketFrom(legacy.toolResponseMetadata):undefined);
- if(data.auto_resume&&typeof ticket!=="string")return;
+ if(data.auto_resume&&typeof ticket!=="string"){diagnostic.textContent="V3 · Datos recibidos; falta ticket privado.";return;}
  started=true;clearTimeout(initTimer);clearTimeout(readyTimer);
  const transport=useStandard?"mcp-apps":"compat";
+ diagnostic.textContent="V3 · Transporte: "+transport+" · verificando telemetría.";
  async function trace(phase){
    let t;
-   try{await Promise.race([api.callTool("batch_ui_trace",{batch_id:batch,ticket,phase,transport}),new Promise(resolve=>{t=setTimeout(resolve,3000);})]);}
-   catch(e){}finally{clearTimeout(t);}
+   try{
+     const result=await Promise.race([api.callTool("batch_ui_trace",{batch_id:batch,ticket,phase,transport}),new Promise((_,reject)=>{t=setTimeout(()=>reject(Error("Trace timeout")),3000);})]);
+     if(!unpack(result).recorded)throw Error("Trace not recorded");
+     diagnostic.textContent="V3 · "+transport+" · "+phase+" registrado";
+   }catch(e){diagnostic.textContent="V3 · "+transport+" · "+phase+" sin confirmación de telemetría";}finally{clearTimeout(t);}
  }
  traceTeardown=()=>trace("TEARDOWN");
 

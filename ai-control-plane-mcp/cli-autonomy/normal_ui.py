@@ -8,7 +8,7 @@ from pathlib import Path
 from batch_events import transaction
 from normal_batches import Normal,OWNER,spec,S
 
-URI="ui://acp/normal-batch-watch-v2.html"
+URI="ui://acp/normal-batch-watch-v3.html"
 MIME="text/html;profile=mcp-app"
 TOOLS=[
  dict(spec("batch_watch","Render a bounded same-chat batch monitor AFTER batch_submit. Call only in the originating normal chat. Set auto_resume=true only if the user explicitly requested automatic continuation in this chat. Never guarantees closed-chat wakeup.",{"batch_id":S,"auto_resume":{"type":"boolean"}},["batch_id"]),
@@ -69,6 +69,7 @@ class Watch:
             now=time.time()
             d.execute("""INSERT INTO normal_ui_ticket(batch,digest,armed,expires,claimed) VALUES(?,?,?,?,NULL)
                 ON CONFLICT(batch) DO UPDATE SET digest=excluded.digest,armed=excluded.armed,expires=excluded.expires""",(batch_id,digest,now,now+1800))
+            d.execute("INSERT INTO normal_ui_trace VALUES(?,?,?,?,?,?,1)",(batch_id,digest,"SERVER_ARMED","server",now,now))
         return dict(out,auto_resume=True,ticket=ticket)
     def claim(self,batch_id,ticket):
         self.n.allowed(batch_id)
@@ -86,4 +87,5 @@ class Watch:
                 return {"claimed":False,"reason":"TICKET_UNAVAILABLE"}
             d.execute("UPDATE normal_ui_ticket SET claimed=? WHERE batch=?",(now,batch_id))
             d.execute("UPDATE normal_origin SET browser_state='UI_CLAIMED' WHERE batch=?",(batch_id,))
+            d.execute("INSERT INTO normal_ui_trace VALUES(?,?,?,?,?,?,1)",(batch_id,r["digest"],"SERVER_CLAIMED","server",now,now))
         return {"claimed":True,"batch_id":batch_id,"event_id":s["event_id"],"prompt":"ACP: ha terminado el lote "+batch_id+". Recupera todas las paginas de batch_results, comprueba la evidencia, confirma con batch_ack cuando hayas revisado todo y continua solo si corresponde. No repitas los trabajos. Evento "+s["event_id"]+"."}

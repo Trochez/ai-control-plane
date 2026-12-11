@@ -124,6 +124,19 @@ class AdaptiveAdmission:
             reserved={"cpu":reserved["cpu_cores"],"ram":reserved["ram_bytes"],"disk":reserved["disk_bytes"],"vram":reserved["vram_bytes"],"provider":reserved["provider_slots"]},
         )
 
+        # Explicit operator opt-in: a single idle-host launch, never a global
+        # concurrency cap or an override of CPU/disk/GPU/provider safeguards.
+        # Preserve the original policy for every other workspace and launch.
+        if (headroom==0 and reason=="ram" and running==0 and reserved["count"]==0
+                and workspace in self.policy.low_memory_workspaces and not cost.vram
+                and cost.ram<=2*GIB and snap.ram_available>=4*GIB):
+            relaxed=replace(rpolicy,ram_percent=max(rpolicy.ram_percent,93),
+                            reserve_ram=min(rpolicy.reserve_ram,9*GIB//4))
+            spare,why=additional_capacity(relaxed,snap,cost,running=running,
+                provider_running=provider_running,
+                reserved={"cpu":reserved["cpu_cores"],"ram":reserved["ram_bytes"],"disk":reserved["disk_bytes"],"vram":reserved["vram_bytes"],"provider":reserved["provider_slots"]})
+            if spare>=1:
+                headroom,reason=1,"ram_single_idle_opt_in"
         self.scale_target = self.scale.update(running,pending,headroom)
         target = max(running, self.scale_target)
         # Minimum logical slots never override resource pressure.

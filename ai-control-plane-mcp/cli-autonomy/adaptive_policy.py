@@ -43,6 +43,7 @@ class AdaptivePolicy:
     max_disk_io_bps: int | None = None
     max_network_bps: int | None = None
     enabled: bool = True
+    low_memory_workspaces: tuple[str, ...] = ()
 
     def is_adaptive(self) -> bool:
         return self.mode == "adaptive"
@@ -116,6 +117,9 @@ def _parse_adaptive_mapping(mapping: Mapping[str, Any], config: Mapping[str, Any
     enabled = get("enabled", True)
     if type(enabled) is not bool: raise PolicyError("enabled must be boolean")
 
+    low_memory=get("low_memory_workspaces",[])
+    if not isinstance(low_memory,list) or any(type(x) is not str or not x or x not in config.get("workspaces",{}) for x in low_memory) or len(set(low_memory))!=len(low_memory):
+        raise PolicyError("low_memory_workspaces must be unique configured workspace names")
     return AdaptivePolicy(
         mode="adaptive",
         workers=minimum,
@@ -132,6 +136,7 @@ def _parse_adaptive_mapping(mapping: Mapping[str, Any], config: Mapping[str, Any
         max_disk_io_bps=io_limit,
         max_network_bps=net_limit,
         enabled=enabled,
+        low_memory_workspaces=tuple(sorted(low_memory)),
     )
 
 

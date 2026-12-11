@@ -11,7 +11,7 @@ async function scenario(mode){
   toolResponseMetadata:{mcp_tool_result:{_meta:{acp_ui_ticket:"x".repeat(64)}}},
   async callTool(name,a){
    calls.push({name,a});
-   if(name==="batch_ui_trace")return {structuredContent:{recorded:true}};
+   if(name==="batch_ui_trace")return mode==="trace_denied"?{isError:true}:{structuredContent:{recorded:true}};
    if(name==="batch_status"&&mode==="transient"&&!failed){failed=true;throw Error("temporary");}
    if(name==="batch_ui_claim"&&mode==="claim_uncertain")throw Error("uncertain");
    if(name==="batch_status")return {structuredContent:{batch_id:"test",total:2,state:phase,event_id:"event",review_acknowledged:mode==="acked"}};
@@ -28,6 +28,7 @@ async function scenario(mode){
   clearTimeout:t=>{if(t)t.cleared=true;}
  };
  if(mode==="missing"||mode==="late_globals")context.window.openai=undefined;
+ if(mode==="legacy_ready_parent")context.window.parent={postMessage(){}};
  vm.runInNewContext(src,context);await flush();
  assert.equal(sends.length,0);
  if(mode==="late_globals"){context.window.openai=api;for(const t of [...timers])if(!t.cleared&&t.ms===2000)t.f();await flush();}
@@ -38,8 +39,9 @@ async function scenario(mode){
  for(const t of [...timers])if(!t.cleared&&t.ms===10000)t.f();
  await flush();await flush();
  events["openai:set_globals"]();await flush();
- assert.equal(sends.length,["ok","rejected","transient","late_globals"].includes(mode)?1:0);
- assert.equal(calls.filter(c=>c.name==="batch_ui_claim").length,["ok","rejected","denied","transient","claim_uncertain","late_globals"].includes(mode)?1:0);
+ assert.equal(sends.length,["ok","rejected","transient","late_globals","trace_denied","legacy_ready_parent"].includes(mode)?1:0);
+ assert.equal(calls.filter(c=>c.name==="batch_ui_claim").length,["ok","rejected","denied","transient","claim_uncertain","late_globals","trace_denied","legacy_ready_parent"].includes(mode)?1:0);
+ if(mode==="trace_denied")assert(elements.diagnostic.textContent.includes("sin confirmación"));
  return {calls:calls.length,sends:sends.length};
 }
 async function standardScenario(rejectHost=false){
@@ -80,4 +82,4 @@ async function standardScenario(rejectHost=false){
  deliver({method:"ui/notifications/tool-result",params:result});await flush();
  assert.equal(sends,1);
 }
-(async()=>{await standardScenario();await standardScenario(true);console.log("STANDARD_MCP_APPS_MOCK_PASS");for(const m of ["ok","rejected","denied","stopped","hidden","disabled","missing","acked","transient","claim_uncertain","late_globals"])console.log(m,await scenario(m));console.log("UI_CLIENT_MOCK_PASS");})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{await standardScenario();await standardScenario(true);console.log("STANDARD_MCP_APPS_MOCK_PASS");for(const m of ["ok","rejected","denied","stopped","hidden","disabled","missing","acked","transient","claim_uncertain","late_globals","trace_denied","legacy_ready_parent"])console.log(m,await scenario(m));console.log("UI_CLIENT_MOCK_PASS");})().catch(e=>{console.error(e);process.exitCode=1;});
