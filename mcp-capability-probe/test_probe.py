@@ -17,7 +17,7 @@ class Tests(unittest.TestCase):
         self.assertIn(EXT,self.modern("server/discover")["result"]["capabilities"]["extensions"])
     def test_old(self):
         self.assertEqual(self.legacy(OLD)["protocolVersion"],OLD)
-        self.assertEqual(len(self.rpc("tools/list")["result"]["tools"]),1)
+        self.assertEqual(len(self.rpc("tools/list")["result"]["tools"]),3)
     def test_legacy_before_init(self):self.assertIn("error",self.rpc("tools/list"))
     def test_legacy_declaration(self):
         self.assertIn("tasks",self.legacy()["capabilities"])
@@ -86,6 +86,33 @@ class Tests(unittest.TestCase):
         self.legacy()
         self.assertEqual(self.rpc("initialize",{"protocolVersion":OLD})["error"]["code"],-32600)
         self.assertEqual(self.p.legacy,LEGACY)
+    def test_poll_baseline(self):
+        r=self.modern("tools/call",{"name":"poll_probe_start","arguments":{"case":"P01"}})["result"]["structuredContent"]
+        self.assertEqual(r["state"],"PENDING")
+        q={"name":"poll_probe_wait","arguments":{"run_id":r["run_id"]}}
+        s=self.modern("tools/call",q)["result"]["structuredContent"]
+        self.assertEqual(s["elapsed_seconds"],10);self.assertEqual(s["state"],"PENDING")
+        s=self.modern("tools/call",q)["result"]["structuredContent"]
+        self.assertEqual(s["elapsed_seconds"],15);self.assertEqual(s["result"],"ACP_POLL_PROBE_OK")
+        self.assertEqual(s["poll_calls"],2)
+    def test_poll_idempotent_active(self):
+        q={"name":"poll_probe_start","arguments":{"case":"P02"}}
+        a=self.modern("tools/call",q)["result"]["structuredContent"]
+        b=self.modern("tools/call",q)["result"]["structuredContent"]
+        self.assertEqual(a["run_id"],b["run_id"])
+        self.assertIn("error",self.modern("tools/call",{"name":"poll_probe_start","arguments":{"case":"P03"}}))
+    def test_poll_invalid(self):
+        self.assertIn("error",self.modern("tools/call",{"name":"poll_probe_start","arguments":{"case":"P07"}}))
+        self.assertIn("error",self.modern("tools/call",{"name":"poll_probe_wait","arguments":{"run_id":"unknown"}}))
+    def test_poll_all_fixed_durations(self):
+        for case,duration in POLL_DURATIONS.items():
+            r=self.modern("tools/call",{"name":"poll_probe_start","arguments":{"case":case}})["result"]["structuredContent"]
+            self.t+=duration
+            s=self.modern("tools/call",{"name":"poll_probe_wait","arguments":{"run_id":r["run_id"]}})["result"]["structuredContent"]
+            self.assertEqual(s["duration_seconds"],duration);self.assertEqual(s["state"],"COMPLETE")
+    def test_poll_audit_no_raw_id(self):
+        r=self.modern("tools/call",{"name":"poll_probe_start","arguments":{"case":"P01"}})["result"]["structuredContent"]
+        self.assertNotIn(r["run_id"],str(self.p.db.execute("SELECT * FROM events").fetchall()))
     def test_real_stdio(self):
         request={"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{PREFIX+"protocolVersion":MODERN,PREFIX+"clientCapabilities":{"extensions":{EXT:{}}}}}}
         p=subprocess.run([sys.executable,"-B",str(pathlib.Path(__file__).with_name("probe.py")),"--audit",str(self.path)],input=json.dumps(request)+"\n",text=True,capture_output=True,timeout=5,check=True)
