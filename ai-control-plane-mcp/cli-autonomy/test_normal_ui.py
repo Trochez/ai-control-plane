@@ -42,6 +42,15 @@ class UI(unittest.TestCase):
         other=self.submit("registered");self.complete();self.n.tick()
         item=self.n.claim_browser(time.time()+100000);self.assertEqual(item["batch_id"],other)
         with self.assertRaises(ValueError):w.render(other,True)
+    def test_trace_auth_and_no_ack(self):
+        b=self.submit();w=self.ui();t=w.render(b,True)["ticket"]
+        with self.assertRaises(ValueError):w.trace(b,"0"*64,"INITIALIZED","mcp-apps")
+        with self.assertRaises(ValueError):w.trace(b,t,"FAKE_ACK","mcp-apps")
+        for _ in range(2):self.assertTrue(w.trace(b,t,"INITIALIZED","mcp-apps")["recorded"])
+        with transaction(w.l.path) as d:
+            r=d.execute("SELECT count,phase FROM normal_ui_trace WHERE batch=?",(b,)).fetchone()
+            self.assertEqual(tuple(r),(2,"INITIALIZED"))
+        self.assertFalse(self.n.status(b)["review_acknowledged"])
     def test_private_ticket_and_resource(self):
         class Legacy:
             def call(self,r):
@@ -53,7 +62,7 @@ class UI(unittest.TestCase):
         self.ui()
         self.assertIn("resources",bridge.dispatch(self.q,l,{"id":2,"method":"initialize"})["result"]["capabilities"])
         tools=bridge.dispatch(self.q,l,{"id":3,"method":"tools/list"})["result"]["tools"]
-        self.assertEqual(len(tools),56)
+        self.assertEqual(len(tools),57)
         self.assertEqual(next(t for t in tools if t["name"]=="batch_ui_claim")["_meta"]["ui"]["visibility"],["app"])
         self.assertEqual(bridge.dispatch(self.q,l,{"id":4,"method":"resources/list"})["result"]["resources"][0]["uri"],normal_ui.URI)
         resource=bridge.dispatch(self.q,l,{"id":5,"method":"resources/read","params":{"uri":normal_ui.URI}})["result"]["contents"][0]

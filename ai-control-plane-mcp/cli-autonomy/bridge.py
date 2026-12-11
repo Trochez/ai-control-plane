@@ -621,7 +621,7 @@ def dispatch(q,legacy,r):
             try:
                 watch=normal_ui.Watch(q)
                 a=params.get("arguments",{})
-                data=watch.render(**a) if name=="batch_watch" else watch.claim(**a)
+                data=watch.render(**a) if name=="batch_watch" else watch.trace(**a) if name=="batch_ui_trace" else watch.claim(**a)
                 ticket=data.pop("ticket",None)
                 result={"content":[{"type":"text","text":js(data)}],"structuredContent":data}
                 if ticket:result["_meta"]={"acp_ui_ticket":ticket}

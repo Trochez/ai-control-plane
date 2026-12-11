@@ -8,12 +8,14 @@ from pathlib import Path
 from batch_events import transaction
 from normal_batches import Normal,OWNER,spec,S
 
-URI="ui://acp/normal-batch-watch-v1.html"
+URI="ui://acp/normal-batch-watch-v2.html"
 MIME="text/html;profile=mcp-app"
 TOOLS=[
  dict(spec("batch_watch","Render a bounded same-chat batch monitor AFTER batch_submit. Call only in the originating normal chat. Set auto_resume=true only if the user explicitly requested automatic continuation in this chat. Never guarantees closed-chat wakeup.",{"batch_id":S,"auto_resume":{"type":"boolean"}},["batch_id"]),
       _meta={"ui":{"resourceUri":URI},"openai/outputTemplate":URI}),
  dict(spec("batch_ui_claim","Internal UI: claim a single completion follow-up for the explicitly armed batch. Never call on behalf of the widget or synthesize receipt.",{"batch_id":S,"ticket":S},["batch_id","ticket"]),
+      _meta={"ui":{"visibility":["app"]},"openai/widgetAccessible":True,"openai/visibility":"private"}),
+ dict(spec("batch_ui_trace","Internal UI diagnostics only; records bounded host observations, never confirms delivery.",{"batch_id":S,"ticket":S,"phase":{"type":"string","enum":["INITIALIZED","POLL_ERROR","CLAIM_ATTEMPT","CLAIM_DENIED","CLAIM_UNCERTAIN","SEND_ATTEMPT","HOST_RETURNED","HOST_ERROR","TEARDOWN"]},"transport":{"type":"string","enum":["mcp-apps","compat"]}},["batch_id","ticket","phase","transport"]),
       _meta={"ui":{"visibility":["app"]},"openai/widgetAccessible":True,"openai/visibility":"private"})
 ]
 def enabled(c):
@@ -31,6 +33,23 @@ class Watch:
             d.execute("""CREATE TABLE IF NOT EXISTS normal_ui_ticket(
                 batch TEXT PRIMARY KEY REFERENCES batches(id),digest TEXT NOT NULL,
                 armed REAL NOT NULL,expires REAL NOT NULL,claimed REAL)""")
+            d.execute("""CREATE TABLE IF NOT EXISTS normal_ui_trace(
+                batch TEXT NOT NULL REFERENCES batches(id),digest TEXT NOT NULL,
+                phase TEXT NOT NULL,transport TEXT NOT NULL,first_at REAL NOT NULL,last_at REAL NOT NULL,
+                count INTEGER NOT NULL,PRIMARY KEY(batch,digest,phase,transport))""")
+    def trace(self,batch_id,ticket,phase,transport):
+        self.n.allowed(batch_id)
+        if not isinstance(ticket,str) or len(ticket)!=64 or phase not in ("INITIALIZED","POLL_ERROR","CLAIM_ATTEMPT","CLAIM_DENIED","CLAIM_UNCERTAIN","SEND_ATTEMPT","HOST_RETURNED","HOST_ERROR","TEARDOWN") or transport not in ("mcp-apps","compat"):
+            raise ValueError("Invalid UI trace")
+        digest=hashlib.sha256(ticket.encode()).hexdigest()
+        with transaction(self.l.path) as d:
+            r=d.execute("SELECT digest,expires FROM normal_ui_ticket WHERE batch=?",(batch_id,)).fetchone()
+            now=time.time()
+            if not r or not hmac.compare_digest(r["digest"],digest) or now>r["expires"]+300:
+                raise ValueError("Invalid or expired UI trace ticket")
+            d.execute("""INSERT INTO normal_ui_trace VALUES(?,?,?,?,?,?,1)
+                ON CONFLICT(batch,digest,phase,transport) DO UPDATE SET last_at=excluded.last_at,count=MIN(count+1,1000)""",(batch_id,digest,phase,transport,now,now))
+        return {"recorded":True}
     def render(self,batch_id,auto_resume=False):
         if type(auto_resume) is not bool:raise ValueError("Invalid opt-in")
         self.n.allowed(batch_id)
