@@ -68,6 +68,24 @@ class Tests(unittest.TestCase):
         self.legacy()
         task=self.rpc("tools/call",{"name":"async_probe","task":{}})["result"]["task"]
         self.assertEqual(self.rpc("tasks/result",{"taskId":task["taskId"]})["result"]["content"][0]["text"],"ACP_NATIVE_ASYNC_PROBE_OK")
+    def test_repeat_initialize_requires_notification(self):
+        self.p.legacy_only=True
+        self.legacy()
+        self.assertIn("result",self.rpc("initialize",{"protocolVersion":LEGACY,"capabilities":{}}))
+        self.assertIn("error",self.rpc("tools/list"))
+        self.p.handle({"jsonrpc":"2.0","method":"notifications/initialized"})
+        self.assertIn("result",self.rpc("tools/list"))
+    def test_reinitialize_preserves_synthetic_task(self):
+        self.p.legacy_only=True
+        self.legacy()
+        task=self.rpc("tools/call",{"name":"async_probe","task":{}})["result"]["task"]
+        self.legacy()
+        self.assertEqual(self.rpc("tasks/result",{"taskId":task["taskId"]})["result"]["content"][0]["text"],"ACP_NATIVE_ASYNC_PROBE_OK")
+    def test_reinitialize_conflicting_version_rejected(self):
+        self.p.legacy_only=True
+        self.legacy()
+        self.assertEqual(self.rpc("initialize",{"protocolVersion":OLD})["error"]["code"],-32600)
+        self.assertEqual(self.p.legacy,LEGACY)
     def test_real_stdio(self):
         request={"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{PREFIX+"protocolVersion":MODERN,PREFIX+"clientCapabilities":{"extensions":{EXT:{}}}}}}
         p=subprocess.run([sys.executable,"-B",str(pathlib.Path(__file__).with_name("probe.py")),"--audit",str(self.path)],input=json.dumps(request)+"\n",text=True,capture_output=True,timeout=5,check=True)
