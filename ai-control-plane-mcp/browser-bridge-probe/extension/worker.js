@@ -15,7 +15,7 @@ async function pageTest(url,nonce){
  const selector='#prompt-textarea,#prompt-textarea [contenteditable],[data-testid="prompt-textarea"],[data-testid="prompt-textarea"] [contenteditable],form [contenteditable],form textarea,[data-type="unified-composer"] [contenteditable]';
  const editable=e=>e.tagName==="TEXTAREA"||e.isContentEditable===true;
  const enabled=e=>!e.disabled&&!e.readOnly&&e.getAttribute("aria-disabled")!=="true"&&!e.closest('[inert],[aria-disabled="true"]');
- const anchored=e=>!!e.closest('#prompt-textarea,[data-testid="prompt-textarea"],[data-type="unified-composer"]')||!!e.closest("form")?.querySelector('[data-testid="send-button"],[data-testid="composer-speech-button"],[data-testid="voice-mode-button"]');
+ const anchored=e=>!!e.closest('#prompt-textarea,[data-testid="prompt-textarea"],[data-type="unified-composer"]')|| (e.getAttribute("role")==="textbox"&&!!e.closest("form")) ||!!e.closest("form")?.querySelector('[data-testid="send-button"],[data-testid="composer-speech-button"],[data-testid="voice-mode-button"]');
  const describe=e=>({tag:e.tagName,visible:visible(e),editable:editable(e),enabled:enabled(e),promptId:e.id==="prompt-textarea",roleTextbox:e.getAttribute("role")==="textbox",inForm:!!e.closest("form"),anchored:anchored(e)});
  const all=[...new Set(document.querySelectorAll(selector))];
  const candidates=all.filter(e=>visible(e)&&editable(e)&&enabled(e)&&anchored(e));
@@ -24,11 +24,27 @@ async function pageTest(url,nonce){
  const e=candidates[0];
  const value=()=>e.tagName==="TEXTAREA"?e.value:e.innerText;
  if(value().trim())return fail("EXISTING_DRAFT");
+ const form=e.closest("form");
+ const buttons=()=>[...(form||document).querySelectorAll('button,[role="button"]')].filter(visible);
+ const label=b=>[b.getAttribute("aria-label"),b.getAttribute("title"),b.textContent].filter(Boolean).map(x=>x.trim().toLowerCase());
+ const sendLabel=/^(send|send message|send prompt|send question|enviar|enviar mensaje|enviar pregunta|enviar prompt|enviar solicitud)$/i;
+ const isSend=b=>b.getAttribute("data-testid")==="send-button"||label(b).some(x=>sendLabel.test(x));
+ const isSubmit=b=>b.tagName==="BUTTON"&&b.getAttribute("type")==="submit"&&(!b.getAttribute("aria-label")||isSend(b));
+ const isVoice=b=>/^(voice mode|start voice mode|use voice mode|modo de voz|iniciar modo de voz|usar modo de voz|dictate|dictar)$/i.test(b.getAttribute("aria-label")||"")||["composer-speech-button","voice-mode-button"].includes(b.getAttribute("data-testid"));
+ const sendCandidates=()=>{const bs=buttons(),named=bs.filter(isSend);return named.length?named:bs.filter(isSubmit);};
+ const buttonDiagnostic=()=>({inForm:!!form,sendCandidates:sendCandidates().length,buttons:buttons().slice(0,20).map(b=>({tag:b.tagName,type:b.getAttribute("type"),testId:b.getAttribute("data-testid"),ariaLabel:(b.getAttribute("aria-label")||"").slice(0,80),title:(b.getAttribute("title")||"").slice(0,80),disabled:!!b.disabled||b.getAttribute("aria-disabled")==="true",send:isSend(b),voice:isVoice(b)}))});
+ const initial=sendCandidates();
+ if(initial.length>1||(!initial.length&&!buttons().some(isVoice)))return {...fail("SEND_CONTROL_NOT_IDENTIFIED"),diagnostic:buttonDiagnostic()};
  const message="Prueba controlada ACP "+nonce+". Responde únicamente ACP_BROWSER_REACTIVATION_OK "+nonce+". No ejecutes herramientas ni inicies trabajos.";
- e.focus();if(document.activeElement!==e&&!e.contains(document.activeElement))return fail("COMPOSER_FOCUS_FAILED");if(!document.execCommand("insertText",false,message)||value().trim()!==message)return fail("INSERT_NOT_VERIFIED");
- await wait(400);reason=guard();if(reason)return {...fail(reason),draftMayRemain:true};
- const send=unique('button[data-testid="send-button"]');
- if(!send||send.disabled||send.getAttribute("aria-disabled")==="true"||value().trim()!==message)return {...fail("SEND_NOT_READY"),draftMayRemain:true};
+ e.focus();if(document.activeElement!==e&&!e.contains(document.activeElement))return fail("COMPOSER_FOCUS_FAILED");
+ if(!document.execCommand("insertText",false,message)||value().trim()!==message)return {...fail("INSERT_NOT_VERIFIED"),draftMayRemain:!!value().trim()};
+ let send=null;
+ for(let i=0;i<10;i++){
+  await wait(200);reason=guard();if(reason)return {...fail(reason),draftMayRemain:true};
+  const list=sendCandidates();
+  if(list.length===1&&enabled(list[0])&&value().trim()===message){send=list[0];break;}
+ }
+ if(!send||!e.isConnected||value().trim()!==message)return {...fail("SEND_NOT_READY"),diagnostic:buttonDiagnostic(),draftMayRemain:true};
  try{send.click();return {state:"SEND_ATTEMPTED",nonce,url};}catch{return {state:"SEND_UNCERTAIN",nonce,url};}
 }
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
