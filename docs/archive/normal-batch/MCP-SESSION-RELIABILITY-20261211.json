@@ -1,0 +1,37 @@
+{
+  "observed_epoch": 1796972114.3549368,
+  "scope": "read-only MCP transport qualification",
+  "worker": {
+    "pid": 39900,
+    "version": "2.4.8-rc1",
+    "alive": true
+  },
+  "local_stdio": {
+    "sessions": 4,
+    "concurrent_sessions": 2,
+    "initialize_pass": 4,
+    "discovery_pass": 4,
+    "operations_pass": 100,
+    "operations_total": 100,
+    "seconds": [
+      2.53,
+      1.67,
+      2.5,
+      3.31
+    ]
+  },
+  "remote": {
+    "sequential_pass": 12,
+    "sequential_total": 12,
+    "concurrent_pass": 9,
+    "concurrent_total": 12,
+    "error": "MCP server is not initialized; send initialize and notifications/initialized before operational requests"
+  },
+  "processes": {
+    "tunnel": 10712,
+    "bridge": 12688,
+    "worker": 39900
+  },
+  "verdict": "GO_LOCAL_STDIO; NO_GO_REMOTE_SESSION_STABILITY",
+  "limits": "Remote failure location not proven; no tunnel logs or client-side session trace available. No changes to active services or browser protections."
+}
