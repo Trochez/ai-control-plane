@@ -1,6 +1,6 @@
 # Adaptive Batch — operational runbook (ChatGPT normal)
 
-Status: GO-ADAPTIVE-POLLING; GO-ADAPTIVE-BATCH **NO-GO / provider and local adapter admission blocked**, 2026-12-11 COT.
+Status: GO-ADAPTIVE-POLLING; successful same-turn Forge batch chain qualified (C/D). Full GO-ADAPTIVE-BATCH remains pending interrupted-turn recovery qualification and disposition of the rejected OPEN Pax intent. 2026-12-11 COT.
 
 ## Scope
 Reuse ACP's existing durable graph, worker, completion ledger, bounded wait and review ACK. No browser automation, MCP Apps, Tasks, external inference API or turn reactivation. This does not promise unlimited turn duration or zero usage. The installed normal-batch allowlist is test only. Do not modify local authorization, adapter selection or workspace policy remotely to make a rejected dispatch succeed.
@@ -33,3 +33,20 @@ Operational batch B: f255b62a-d792-4045-859a-cd106537a9f7, idem adaptive-batch-2
 
 ## Next operational gate
 Use normal operator workflow to diagnose Forge (forge doctor; do not paste secrets). Verify provider/model with a single harmless direct smoke test under normal authorized CLI selection. Resolve B's OPEN intent through a supported local mechanism before any additional batches; if no supported cancellation/terminal disposition exists, implement and test an operator-authorized disposition mechanism in isolation first. Do not mutate SQLite manually. Then use two fresh sequential test graphs with two successful harmless jobs each, full independent digest and ACK, no duplicate dispatch. Verify interruption recovery separately with an explicit subsequent interaction, not claimed auto-wakeup. Expand beyond test only through explicit authorized workspace policy and separate qualification. No production readiness until all gates pass.
+
+
+## Follow-up after operator repaired Forge
+Two fresh, different test-workspace graphs were submitted, in the same ChatGPT turn, with browser_resume=false and no origin URL. Batch C was fully reviewed and ACKed before D was submitted. Both completed on the first bounded wait observation. All four actual Forge answers matched independent arithmetic expectations, with code 0. Full paginated raw fragments were checked for stable event/digest/total and contiguous offsets, then SHA-256 was independently recomputed outside ACP and matched.
+
+| Batch | ID | Graph | Job-created to last job terminal | Results |
+| --- | --- | --- | ---: | --- |
+| C | 514be220-2bac-4c59-93a6-ac6232b6a380 | b1ac83b6-745d-4be3-b403-b985668b243d | 6.508381s | ACP_C1 1517, ACP_C2 504 |
+| D | 8eea78b7-29ba-4115-b1ee-b293d4b610f5 | afb11107-597d-4827-8b9e-959aacacd728 | 9.0461932s | ACP_D1 2021, ACP_D2 978 |
+
+C job IDs: f85d52fa-aa50-489c-947d-0bd22fcfc5f3, ee5da05f-6984-4d9e-94c5-b7c982d2add0.
+C event evt_ba54c7e3a5af1b57832e43b4b64cd9651799655d6fffdea6d0ff2934a0d7ff50; independent digest 6491e5d7b6836705b58cc016b8dc1467aa57d320764285c60e4073491a3c4102.
+D job IDs: c04c21ca-d428-42a4-8655-d8a47e804875, cce26519-389c-4a81-a60b-4906043f3612.
+D event evt_b408944bb01bcab0c2981218bb963a06b545e0890bc8969970961a6fcebbbd49; independent digest cf2eba5efb20da90bbc53b5499cb679c879ce16f69e2d699bbda0dc429c07646.
+Both ACKs returned true and were confirmed by a subsequent batch_status. Final scheduler snapshot: worker alive, Forge active, running=0, pending=0, reservations=0. Prior Pax intent B remains OPEN with total=0; no retry, adapter selection change, or database mutation performed. These independent Forge qualification cases did not replay B.
+
+Updated gates: AB02 successful path PASS; AB05 two successive graphs PASS; AB07 Forge PASS; AB06 interruption recovery pending; AB08 full GO pending. Timing measures local creation-to-terminal, not full chat latency. Short real-work trials do not establish long-duration real-job behavior or production readiness. No changes to ACP, permissions, or browser controls. Next: handle the stale OPEN intent through supported operator disposition, then qualify durable retrieval after a deliberately ended turn with explicit later user interaction (not automatic reactivation).
