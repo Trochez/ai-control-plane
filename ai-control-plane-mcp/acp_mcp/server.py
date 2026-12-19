@@ -27,6 +27,10 @@ class JsonRpcError(Exception):
 class Protocol:
     def __init__(self,gateway:Gateway):
         self.gateway=gateway
+        self._last_initialize=None
+
+    def capability_report(self):
+        return {'observation_scope':'last_initialize_not_session_bound','client_observation':self._last_initialize,'server':{'standalone_sse':False,'unsolicited_notifications':False,'tasks_implemented':False},'closed_chat_wakeup_verified':False}
 
     def process(self, request:Any):
         if not isinstance(request,dict):raise JsonRpcError(-32600,'JSON-RPC request must be an object')
@@ -43,6 +47,8 @@ class Protocol:
             if method=='initialize':
                 requested=params.get('protocolVersion')
                 negotiated=requested if requested in PROTOCOLS else PROTOCOLS[0]
+                caps=params.get('capabilities')
+                self._last_initialize={'negotiated_protocol':negotiated,'capabilities_object_present':isinstance(caps,dict),'tasks_declared':isinstance(caps,dict) and isinstance(caps.get('tasks'),dict)}
                 result={'protocolVersion':negotiated,'capabilities':{'tools':{'listChanged':False},
                          'resources':{'subscribe':False,'listChanged':False}},
                         'serverInfo':{'name':'ai-control-plane-mcp','version':'1.1.0-rc3'},
@@ -58,6 +64,8 @@ class Protocol:
                 if not isinstance(name,str):raise JsonRpcError(-32602,'Missing tool name')
                 try:
                     payload=self.gateway.call(name,arguments)
+                    if name=='server_info' and isinstance(payload,dict):
+                        payload={**payload,'protocol_capability_report':self.capability_report()}
                     result={'content':[{'type':'text','text':json.dumps(payload,ensure_ascii=False,default=str)}],
                             'structuredContent':payload if isinstance(payload,dict) else {'value':payload},
                             'isError':False}
