@@ -52,6 +52,20 @@ max_read_bytes = 10000
         self.assertFalse(self.tool('list_roots')['isError'])
         self.assertEqual(self.rpc('server/discover')['error']['code'],-32601)
 
+    def test_protocol_capability_report(self):
+        def report():
+            return self.tool('server_info')['structuredContent']['protocol_capability_report']
+        self.assertIsNone(report()['client_observation'])
+        self.rpc('initialize',{'capabilities':{'tasks':{},'experimental':{'private':'not retained'}}})
+        r=report()
+        self.assertTrue(r['client_observation']['tasks_declared'])
+        self.assertFalse(r['closed_chat_wakeup_verified'])
+        self.assertFalse(r['server']['tasks_implemented'])
+        self.assertNotIn('private',json.dumps(r))
+        self.rpc('initialize',{'capabilities':[]})
+        self.assertFalse(report()['client_observation']['tasks_declared'])
+        self.assertEqual(len(self.rpc('tools/list')['result']['tools']),len(TOOLS))
+
     def test_read_and_search(self):
         (self.root/'hello.txt').write_text('abc\nWorld here\n')
         self.assertIn('World',self.tool('read_file',{'root':'workspace','path':'hello.txt'})['structuredContent']['content'])
