@@ -15,6 +15,9 @@
 | Current local combined discovery | **65**, verified 2026-12-18; hosted catalog may differ |
 | CLI | Forge preferred locally, Pax optional; model/provider selected natively |
 | Normal-chat batches/UI | Enabled locally; allowlist **test only**, two registered test chats |
+| Recoverable active-view delivery | **GO** — D01–D07 certified 2026-12-18 (incl. 30-min lease expiry, D07-A `LEASE_RECOVERED`); resumes when the original widget is restored |
+| Closed-chat wakeup | **Pending** — MCP Events eligibility unverified (HTTP 429 on capabilities probe); see [roadmap](ai-control-plane-mcp/docs/CLOSED_CHAT_WAKEUP_ROADMAP_EN.md) |
+| WSL admin operations | **GO** — Root Broker V1 installed and qualified 2026-12-19 (`identity`, `gateway-metadata`); see [admin guide](ai-control-plane-mcp/docs/ADMIN_WSL_EN.md) |
 | Browser automatic delivery | Hold present; not qualified; keep protection |
 | AB08 | Functional corrective batch verified, 7,723 independent checks |
 | AB09 / AB10 | Remote init intermittency unresolved; hardened recovery candidate 257/257 tests, not deployed or security-qualified |
@@ -297,7 +300,7 @@ $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 python -B "$Base\normal_chat_notice.py" --config "$Base\config.json"
 ```
 
-**GO-NORMAL-BATCH unattended durable delivery remains NO_GO.** The browser hold is present in the current installation. Do not run historical automated browser send experiments, clear the hold, copy browser cookies, automate human verification or use private APIs. Official [MCP events](https://developers.openai.com/plugins/build/mcp-events) and [plugin UI documentation](https://developers.openai.com/plugins/build/chatgpt-ui) distinguish host capabilities; there is no verified guarantee of a closed normal chat waking. Real work execution and persisted result retrieval are usable today.
+**GO-NORMAL-BATCH recoverable active-view delivery is certified (D01–D07, 2026-12-18):** delivery resumes when the original widget is restored, including 30-minute lease expiry (D07-A `LEASE_RECOVERED`). **Unattended durable delivery with a completely closed chat remains NO_GO.** The browser hold is present in the current installation. Do not run historical automated browser send experiments, clear the hold, copy browser cookies, automate human verification or use private APIs. Official [MCP events](https://developers.openai.com/plugins/build/mcp-events) and [plugin UI documentation](https://developers.openai.com/plugins/build/chatgpt-ui) distinguish host capabilities; there is no verified guarantee of a closed normal chat waking — see the [closed-chat wakeup roadmap](ai-control-plane-mcp/docs/CLOSED_CHAT_WAKEUP_ROADMAP_EN.md). Real work execution and persisted result retrieval are usable today.
 
 ## 8. Guarded upgrades and batch enablement
 

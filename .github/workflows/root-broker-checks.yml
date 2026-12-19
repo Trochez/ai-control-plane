@@ -1,0 +1,23 @@
+name: Scoped root broker checks
+on:
+  pull_request:
+    paths:
+      - "ai-control-plane-mcp/privileged/**"
+      - ".github/workflows/root-broker-checks.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ai-control-plane-mcp/privileged/**"
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Isolated policy tests (no sudo)
+        working-directory: ai-control-plane-mcp
+        run: python -B -m unittest discover -s privileged -v
