@@ -1,5 +1,7 @@
 # AI Control Plane — MCP bridge, durable CLI agents and normal ChatGPT
 
+**Distribution: v0.0.1-beta.1** — [Beta profiles and OneShot](ai-control-plane-mcp/docs/BETA_EN.md).
+
 [Current release / operations](ai-control-plane-mcp/docs/OPERATIONS_EN.md)
 
 [Español](README.es.md) · [Qualified Windows guide](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/docs/WINDOWS_GO_EN.md) · [GO-CORE evidence](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/GO-CORE-ACCEPTANCE.md) · [Normal-chat protocol](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/NORMAL-CHAT-BATCH-V25.md) · [Detailed historical README](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/README.md)

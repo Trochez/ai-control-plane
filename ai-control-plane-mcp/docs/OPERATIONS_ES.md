@@ -1,5 +1,7 @@
 # ACP 2.4.8-rc1: operación y recuperación (19/12/2026)
 
+[Perfiles operativos beta](BETA_ES.md)
+
 [English](OPERATIONS_EN.md) | [Instalación](INSTALL_ES.md) | [Seguridad](../SECURITY.md)
 
 La versión incluye bridge nativo, scheduler, registro Forge/Pax, monitor V9, ledger de lotes, UI V5, diagnóstico temporal, guardia semántica V7 y Durable R1. El catálogo combinado observado es de 65 herramientas (31 gateway + 34 locales). El conteo depende de la política; una instalación nueva no habilita automáticamente el piloto de proyectos ni expone workspaces arbitrarios.
