@@ -1,0 +1,27 @@
+# ACP 2.4.8-rc1: operations and recovery (2026-12-19)
+
+[Español](OPERATIONS_ES.md) | [Installation](INSTALL_EN.md) | [Security](../SECURITY.md)
+
+The snapshot includes the native bridge, worker scheduler, Forge/Pax registry, monitor V9, batch ledger, V5 UI, timing probe, semantic guard V7 and durable R1. The observed combined catalog is 65 (31 gateway + 34 local). Counts are policy-dependent; fresh installation does not automatically enable project pilot or expose arbitrary workspaces.
+
+## Daily startup
+
+In a local interactive Administrator PowerShell, when trusted elevated execution is required:
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+```
+Prefer ordinary privileges otherwise; omit -Elevated. ExpectedTools 0 allows recognized alternate counts. Never duplicate workers/tunnels. Local readiness is not proof of remote handshake. Verify server_info, agent_info, list_roots and a read-only fresh-session probe.
+ 
+## Fresh installation
+Follow the root README, install the WSL gateway from the same source snapshot, create the restricted service account, configure local roots and verified Forge/Pax executables, install Python and psutil. Invoke cli-autonomy/install.ps1 with -Workspace, -Alias test, -DefaultAdapter forge, -EnableAutonomousAgents. Optional -EnableRecoverableBatches -ChatUrls requires exact canonical chat URLs and explicit opt-in. Configure private tunnel profile pax-nvidia with runtime key injected locally; never commit keys. For configuration-specific pilot V7 use explicit reviewed local policy (test only, registered chat, Forge, ai_control_plane root, id ACP-REAL-PILOT-20261215-v7); pinned evidence artifacts are local and not shipped, so do not enable the pilot without them. A clean-PC install has not been independently tested.
+
+## Existing installation
+Use Update-ACP-OneShot.ps1 without -Apply to check hashes; drain jobs and review pending batches, stop worker/tunnel locally, then use -Apply and confirm. The updater preserves config/state and restores overwritten files on an error; backup is printed. It updates Windows files only, not the WSL gateway; check gateway compatibility separately. Never run older incremental scripts on this snapshot; historical scripts are archived references, not standalone installers.
+
+## Batch operation
+Preflight, submit one batch with unique idempotency key, explicit opt_in=true and recoverable_active_view, exact origin URL. Finish chat turn; restore the original component after interruption (reopen/refresh when needed). Pull batch_results until next=null; verify digest independently; ACK once with original event ID and digest. COMPLETE or SUCCEEDED does not imply semantic success. Never resubmit uncertain dispatch or delivery; reconcile same key and existing batch. An ACK records review, not success.
+ 
+D01-D07 demonstrated scoped recoverable delivery including expired 30-minute lease (D07-A, LEASE_RECOVERED, 43m29s result pending), reopen and restart/power-cycle recovery evidence. D07-B delivery passed but Forge workload failed. Historical latency NO-GOs remain historical. No maximum delivery latency criterion now. The original live widget is still required; no closed-browser wakeup or unlimited-duration guarantee, and no claim of authenticated host origin. MCP Events is isolated experimental code, not installed or certified for normal chat.
+
+## Security and troubleshooting
+Full/elevated Forge can access the OS with inherited privileges; only trusted workspaces/jobs. Arbitrary command trust is local, opt-in, time-bounded, not a sandbox. Inspect/revoke via gateway admin help; keep default local approvals for untrusted jobs. On transient initialize errors retry read-only health with backoff; don't replay writes. Keep real config, state, grants, credentials and chat URLs outside git. Never expose gateway HTTP publicly.

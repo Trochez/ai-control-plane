@@ -1,3 +1,9 @@
+# Current release / Versión actual — 2026-12-19
+
+[English](OPERATIONS_EN.md) | [Español](OPERATIONS_ES.md)
+
+**2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.
+
 # AI Control Plane MCP — Installation and operations (English)
 
 [Español](INSTALL_ES.md) · [Original project README](../README.md) · [Security model](../SECURITY.md)

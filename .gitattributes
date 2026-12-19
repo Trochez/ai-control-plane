@@ -1,0 +1,8 @@
+ai-control-plane-mcp/cli-autonomy/*.py -text
+ai-control-plane-mcp/cli-autonomy/*.ps1 -text
+ai-control-plane-mcp/cli-autonomy/*.html -text
+ai-control-plane-mcp/acp_mcp/*.py -text
+ai-control-plane-mcp/tests/*.py -text
+ai-control-plane-mcp/deployment/** -text
+ai-control-plane-mcp/experimental/** -text
+ai-control-plane-mcp/cli-autonomy/historical/** -text
