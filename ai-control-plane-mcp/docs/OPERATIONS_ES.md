@@ -25,5 +25,7 @@ Preflight, despacho único con clave de idempotencia única, opt_in=true explíc
 
 D01-D07 demostraron entrega recuperable de alcance limitado, incluida expiración de lease de 30 minutos (D07-A, LEASE_RECOVERED, resultado pendiente 43m29s), reapertura y recuperación con evidencias de reinicio/apagado. D07-B aprobó entrega pero falló la tarea Forge. Los NO-GO históricos por latencia permanecen históricos. No hay SLA máximo de latencia de entrega. Se requiere el widget original restaurado; no hay garantía de despertar navegador cerrado ni de duración ilimitada ni de autenticación del origen. MCP Events es experimental aislado, no instalado ni certificado en Chat normal.
 
+[Root broker: administración acotada](ADMIN_WSL_ES.md)
+
 ## Seguridad y diagnóstico
 Forge Full/elevado hereda privilegios del SO, usa solo trabajos/workspaces confiables. La confianza de comandos arbitrarios es local, opt-in, acotada temporalmente y no es sandbox. Consulta/revoca con la ayuda admin del gateway; conserva aprobación local por defecto para trabajos no confiables. Ante fallos transitorios de initialize reintenta salud de solo lectura con backoff; no repitas escrituras. Mantén config, estado, grants, credenciales y URLs privadas fuera de git. No expongas HTTP del gateway a Internet.

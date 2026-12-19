@@ -31,14 +31,14 @@ El broker **no** es root absoluto ni un sandbox. No elimina la necesidad de apro
 
 ## 3. Certificación (evidencia real 2026-12-19)
 
-Ejecutada desde WSL Ubuntu con `sudo -n -u acpmcp`:
+Verificada mediante solicitudes MCP reales con el grant local existente tras instalación interactiva:
 
 | Prueba | Comando | Resultado |
 |---|---|---|
 | Identidad root | `sudo -n /usr/local/libexec/acp-root-broker-v1 identity` | `ACP_ROOT_BROKER_V1 identity uid=0` — **PASS** |
 | Metadatos gateway | `sudo -n /usr/local/libexec/acp-root-broker-v1 gateway-metadata` | `uid=0` + `stat` de `/opt/acp-mcp`, `/opt/acp-mcp/ai-control-plane-mcp` y `bin/acp-mcp` — **PASS** |
 | Rechazo de argumento extra | `… identity extra` | `sudo: a password is required` (regla no coincide) — **PASS** |
-| Rechazo de operación desconocida | `… badop` | `sudo: a password is required` — **PASS** |
+| Ejecución sin privilegios | broker identity sin sudo | código 77, DENIED: root required — **PASS** |
 
 **Veredicto: GO-WSL-ADMIN-OPS — PASS.** Las dos operaciones privilegiadas específicas están certificadas con ejecución root real mediante el broker, sin modificar el gateway activo ni sus autorizaciones.
 

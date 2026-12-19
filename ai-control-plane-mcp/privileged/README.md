@@ -17,7 +17,7 @@ With an explicitly authorized MCP command request:
 /usr/bin/sudo -n /usr/local/libexec/acp-root-broker-v1 identity
 /usr/bin/sudo -n /usr/local/libexec/acp-root-broker-v1 gateway-metadata
 ```
-Check UID 0, non-sensitive output and rejection of extra arguments. This is scoped root, not absolute root. Isolated contract tests 4/4 PASS, actual root test awaits local installation. Isolated authorization lifecycle 6/6 PASS. No production grants changed by tests.
+Check UID 0, non-sensitive output and rejection of extra arguments. This is scoped root, not absolute root. Isolated contract tests 4/4 PASS, live MCP tests 4/4 PASS (UID 0, metadata, unprivileged denial, extra-argument denial); installed SHA-256 matches pinned payload. Isolated authorization lifecycle 6/6 PASS. No production grants changed by tests.
 
 ## Revocation
 Invoke local installer with `revoke` and confirm. Only the managed rule is removed; executable removed only if its hash matches. Other sudo rules unchanged.

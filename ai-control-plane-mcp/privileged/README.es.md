@@ -18,7 +18,7 @@ Mediante una solicitud MCP exacta aprobada, ejecutar únicamente:
 /usr/bin/sudo -n /usr/local/libexec/acp-root-broker-v1 identity
 /usr/bin/sudo -n /usr/local/libexec/acp-root-broker-v1 gateway-metadata
 ```
-Verificar UID 0, salida no sensible, exclusividad de comandos, y que cualquier argumento adicional es rechazado. No interpretar esto como root absoluto. Estado: pruebas de contrato aisladas 4/4 PASS; prueba root real pendiente de instalación local. Pruebas de ciclo de autorización aisladas 6/6 PASS. No se modifican permisos ni estado de producción en las pruebas.
+Verificar UID 0, salida no sensible, exclusividad de comandos, y que cualquier argumento adicional es rechazado. No interpretar esto como root absoluto. Estado: pruebas de contrato aisladas 4/4 PASS; pruebas MCP reales 4/4 PASS (UID 0, metadatos, rechazo sin privilegios y argumento extra); SHA-256 instalado coincide con el fijado. Pruebas de ciclo de autorización aisladas 6/6 PASS. No se modifican permisos ni estado de producción en las pruebas.
 
 ## Revocación
 Ejecuta el mismo instalador local con `revoke` y confirma la frase indicada. Se retira la regla gestionada; el ejecutable solo se elimina si coincide con el hash fijado. No se revocan otras reglas sudo.

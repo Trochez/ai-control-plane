@@ -31,14 +31,14 @@ The broker is **not** absolute root and not a sandbox. It does not remove the ne
 
 ## 3. Certification (real evidence 2026-12-19)
 
-Executed from WSL Ubuntu with `sudo -n -u acpmcp`:
+Verified through actual MCP requests using the existing local command grant after interactive installation:
 
 | Test | Command | Result |
 |---|---|---|
 | Root identity | `sudo -n /usr/local/libexec/acp-root-broker-v1 identity` | `ACP_ROOT_BROKER_V1 identity uid=0` — **PASS** |
 | Gateway metadata | `sudo -n /usr/local/libexec/acp-root-broker-v1 gateway-metadata` | `uid=0` + `stat` of `/opt/acp-mcp`, `/opt/acp-mcp/ai-control-plane-mcp` and `bin/acp-mcp` — **PASS** |
 | Extra-argument rejection | `… identity extra` | `sudo: a password is required` (rule does not match) — **PASS** |
-| Unknown-operation rejection | `… badop` | `sudo: a password is required` — **PASS** |
+| Unprivileged execution | broker identity without sudo | exit 77, DENIED: root required — **PASS** |
 
 **Verdict: GO-WSL-ADMIN-OPS — PASS.** The two specific privileged operations are certified with real root execution through the broker, without modifying the active gateway or its authorizations.
 
