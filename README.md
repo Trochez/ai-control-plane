@@ -1,14 +1,16 @@
 # AI Control Plane — MCP bridge, durable CLI agents and normal ChatGPT
 
+[Current release / operations](ai-control-plane-mcp/docs/OPERATIONS_EN.md)
+
 [Español](README.es.md) · [Qualified Windows guide](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/docs/WINDOWS_GO_EN.md) · [GO-CORE evidence](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/GO-CORE-ACCEPTANCE.md) · [Normal-chat protocol](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/NORMAL-CHAT-BATCH-V25.md) · [Detailed historical README](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/README.md)
 
-**Operational documentation updated 2026-12-14. Read this page before using older installation or upgrade examples.** AI Control Plane connects a compatible MCP client to a local durable executor independently of the CLI and model provider. Windows + WSL2 is the qualified deployment route. A local project may use the core service today; automatic normal-chat continuation is a separate acceptance gate.
+**Operational documentation updated 2026-12-19. Read this page before using older installation or upgrade examples.** AI Control Plane connects a compatible MCP client to a local durable executor independently of the CLI and model provider. Windows + WSL2 is the qualified deployment route. A local project may use the core service today; automatic normal-chat continuation is a separate acceptance gate.
 
 | Component | Verified state |
 |---|---|
 | Operational core | 2.4.8-rc1, SQLite schema 8; GO-CORE 8/8 on 2026-12-08 |
 | Current local gateway | 1.1.0-rc3, 31 forwarded base tools |
-| Current local combined discovery | **57**, verified 2026-12-14; hosted catalog may differ |
+| Current local combined discovery | **65**, verified 2026-12-18; hosted catalog may differ |
 | CLI | Forge preferred locally, Pax optional; model/provider selected natively |
 | Normal-chat batches/UI | Enabled locally; allowlist **test only**, two registered test chats |
 | Browser automatic delivery | Hold present; not qualified; keep protection |
@@ -16,7 +18,7 @@
 | AB09 / AB10 | Remote init intermittency unresolved; hardened recovery candidate 257/257 tests, not deployed or security-qualified |
 | AB11–AB14 | Further qualification deferred; not necessary for core use |
 
-**Source versus installation:** the historical core source is pinned at [`c3d4e12...`](https://github.com/Trochez/ai-control-plane/commit/c3d4e12fad10f6a00a3f26d7a73f572c1c600b51) on `feat/adaptive-scheduler-v3`. Later normal-batch and UI source is on [`feat/event-driven-orchestration-v25`](https://github.com/Trochez/ai-control-plane/tree/feat/event-driven-orchestration-v25) and [`feat/acp-recovery-audit`](https://github.com/Trochez/ai-control-plane/tree/feat/acp-recovery-audit). The default branch still contains older implementation files; this README update does not merge or publish unqualified local candidates. The exact local 57-tool build has not been reproduced from a clean PC in this documentation change. Do not install the older default-branch code as if it were the current 57-tool build.
+The current source snapshot mirrors the installed 65-tool runtime; a clean-PC end-to-end installation has not yet been independently certified.
 
 ## 1. Architecture and supported modes
 
@@ -61,9 +63,8 @@ $Source = Join-Path $HOME 'src\acp-v248'
 $Workspace = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Test'
 if (Test-Path $Source) { throw 'Use a new source directory' }
 if (Test-Path $Workspace) { throw 'Use a new isolated test directory' }
-git clone --branch feat/adaptive-scheduler-v3 --single-branch https://github.com/Trochez/ai-control-plane.git $Source
+git clone --branch main --single-branch https://github.com/Trochez/ai-control-plane.git $Source
 if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
-git -C $Source checkout --detach c3d4e12fad10f6a00a3f26d7a73f572c1c600b51
 if ($LASTEXITCODE -ne 0) { throw 'Checkout failed' }
 New-Item -ItemType Directory -Path $Workspace | Out-Null
 git -C $Workspace init
@@ -85,8 +86,7 @@ sudo apt install -y python3 python3-venv git procps
 id acpmcp >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash acpmcp
 test ! -e /opt/acp-mcp/.git || { echo 'Existing gateway; stop and review'; exit 1; }
 sudo install -d -o acpmcp -g acpmcp /opt/acp-mcp
-sudo -u acpmcp -H git clone --branch feat/adaptive-scheduler-v3 --single-branch https://github.com/Trochez/ai-control-plane.git /opt/acp-mcp
-sudo -u acpmcp -H git -C /opt/acp-mcp checkout --detach c3d4e12fad10f6a00a3f26d7a73f572c1c600b51
+sudo -u acpmcp -H git clone --branch main --single-branch https://github.com/Trochez/ai-control-plane.git /opt/acp-mcp
 sudo -iu acpmcp bash -c 'cd /opt/acp-mcp/ai-control-plane-mcp && bash install-local.sh'
 ```
 
@@ -117,7 +117,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Discovery failed' }
 python "$Base\bridge.py" --config "$Base\config.json" doctor
 ```
 
-If Forge is not on PATH, pass the documented `-ForgePath` with the actual executable. To use Pax, change `-DefaultAdapter forge` to `-DefaultAdapter pax`. The installer checks local prerequisites and requires local opt-in. Verify the actual count, not a hardcoded 57 on a new core installation. The previously qualified core with rc3 discovered 49 tools; counts differ by gateway and enabled features. See the [full Windows guide](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/docs/WINDOWS_GO_EN.md).
+If Forge is not on PATH, pass the documented `-ForgePath` with the actual executable. To use Pax, change `-DefaultAdapter forge` to `-DefaultAdapter pax`. The installer checks local prerequisites and requires local opt-in. Verify the actual count, not a hardcoded 65 on a new core installation. The previously qualified core with rc3 discovered 49 tools; counts differ by gateway and enabled features. See the [full Windows guide](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/docs/WINDOWS_GO_EN.md).
 
 ## 3. Secure tunnel and ChatGPT connection (one time)
 
@@ -155,14 +155,14 @@ In an eligible ChatGPT workspace create/connect the custom MCP plugin using that
 
 ## 4. Daily startup OneShot, health and CLI selection
 
-For the existing verified 57-tool elevated installation, run this from **local interactive Administrator PowerShell**, only if startup is needed. Do not launch duplicate workers or tunnels. Start the local model provider separately if needed.
+For the existing verified 65-tool elevated installation, run this from **local interactive Administrator PowerShell**, only if startup is needed. Do not launch duplicate workers or tunnels. Start the local model provider separately if needed.
 
 ```powershell
-# Existing verified 57-tool installation / Instalación existente verificada de 57 herramientas:
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 57 -Elevated
+# Existing verified 65-tool installation / Instalación existente verificada de 65 herramientas:
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
 ```
 
-Prefer ordinary OS privileges when feasible. The standard command below lets the launcher validate a recognized discovered count. Use `-ExpectedTools` only for your known configuration; a newly installed core may have 49, not 57. The launcher does not set up Windows automatic login, startup or durable chat wakeup.
+Prefer ordinary OS privileges when feasible. The standard command below lets the launcher validate a recognized discovered count. Use `-ExpectedTools` only for your known configuration; a newly installed core may have 49, not 65. The launcher does not set up Windows automatic login or closed-chat wakeup. Recoverable active-view delivery resumes when the original component is restored.
 
 ```powershell
 # Standard privileges / privilegios normales; use actual discovery count.
@@ -299,7 +299,7 @@ python -B "$Base\normal_chat_notice.py" --config "$Base\config.json"
 
 ## 8. Guarded upgrades and batch enablement
 
-The existing 57-tool installation needs **no reinstall** for this documentation update. The public source contains guarded staged updaters for the earlier 49→54 batch and 54→56 UI candidates. They are not a general 57-tool installer. Read the exact [normal-batch runbook](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/NORMAL-CHAT-BATCH-V25.md), [batch updater](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/cli-autonomy/Update-ACP-NormalBatch.py) and [UI updater](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/cli-autonomy/Update-ACP-NormalUI.py). Both require exact source/CI/baseline checks, local operator confirmation and an idle/stopped runtime. Do not apply to an already upgraded installation. The browser experiments in the historical runbook are not recommended; preserve the hold. The exact 57-tool clean-PC installation/upgrade has not been independently qualified; do not guess a manifest, bypass the updater or mix versions.
+For an existing installation use [the current update OneShot](ai-control-plane-mcp/cli-autonomy/Update-ACP-OneShot.ps1) only after draining and stopping the runtime. Historical staged updaters are retained for reference; do not apply them to current releases.
 
 For a reviewed supported build only, an illustrative private policy fragment is below. It does not authorize any conversation until exact URLs are locally approved. Never overwrite the full config with this fragment, expand to production automatically, or expose the file. Enable only after appropriate migration and local test. Each additional project/URL needs explicit local review and fresh acceptance; maintain the browser hold.
 
@@ -369,7 +369,7 @@ python "$Base\bridge.py" --config "$Base\config.json" ack-recovery --workspace '
 | Symptom | Response |
 |---|---|
 | MCP server is not initialized / CONFLICT | Known intermittent hosted session fault. Retry only an allowlisted read in bounded attempts (up to 3); refresh/reconnect if persistent. For uncertain writes reconcile existing ID/idempotency/approval audit, never blind replay. |
-| Missing tool / 49 vs 54/56/57 | Compare local probe and actual plugin discovery; ensure correct bridge/tunnel, refresh existing plugin; counts depend on policy. |
+| Missing tool / 49 vs 54/56/57/65 | Compare local probe and actual plugin discovery; ensure correct bridge/tunnel, refresh existing plugin; counts depend on policy. |
 | HTTP 429 / access restriction / human verification | Respect limits/verification; stop automated sends; use normal supported UI/manual continuation. |
 | worker not alive / lock conflict | Inspect doctor/PID and jobs, stop only identified idle process; do not delete locks. |
 | Provider 401 or unavailable | Verify locally in native CLI, credentials/provider/model; do not disclose credentials. |

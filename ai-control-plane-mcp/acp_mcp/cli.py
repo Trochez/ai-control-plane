@@ -28,8 +28,16 @@ def main():
     admin=sub.add_parser('admin');ad=admin.add_subparsers(dest='admin_action',required=True)
     ad.add_parser('pending')
     approve=ad.add_parser('approve');approve.add_argument('id')
-    grant=ad.add_parser('grant');grant.add_argument('scope',choices=['write']);grant.add_argument('--root',required=True);grant.add_argument('--minutes',type=int,default=30)
+    grant=ad.add_parser('grant');grant.add_argument('scope',choices=['write','research-run','research-download']);grant.add_argument('--root',required=True);grant.add_argument('--minutes',type=int,default=30)
+    trust=ad.add_parser('trust-commands')
+    trust.add_argument('--root',nargs='+',required=True)
+    trust.add_argument('--minutes',type=int,default=43200)
+    ad.add_parser('command-trust-status')
+    ad.add_parser('revoke-command-trust')
     ad.add_parser('revoke-grants')
+    sg=ad.add_parser('ssh-read-grant');sg.add_argument('--host',required=True);sg.add_argument('--profile',action='append',required=True);sg.add_argument('--minutes',type=int,default=10080)
+    ss=ad.add_parser('ssh-read-status');ss.add_argument('--host',required=True)
+    sr=ad.add_parser('ssh-read-revoke');sr.add_argument('--host',required=True)
     args=p.parse_args()
     try:
         cfg=load(args.config)
@@ -71,13 +79,44 @@ def main():
                 print('APPROVED:',args.id)
             elif args.admin_action=='grant':
                 if args.root not in cfg.roots:raise ValueError('Unknown root alias')
-                if not 1<=args.minutes<=480:raise ValueError('minutes must be 1..480')
-                print(f'Write access: root={args.root} path={cfg.roots[args.root]} duration={args.minutes} minutes')
-                _tty_confirm('Type AUTHORIZE to grant time-limited write access: ')
+                limit=43200 if args.scope in ('research-run','research-download') else 480
+                if not 1<=args.minutes<=limit:raise ValueError(f'minutes must be 1..{limit}')
+                print(f'Grant {args.scope}: root={args.root} path={cfg.roots[args.root]} duration={args.minutes} minutes')
+                _tty_confirm('Type AUTHORIZE to grant this time-limited scope: ')
                 gid=store.grant(args.scope,args.root,args.minutes*60)
                 print('GRANT:',gid)
+            elif args.admin_action=='trust-commands':
+                if os.getuid()==0: raise PermissionError('Command trust is forbidden for root gateway')
+                if any(r not in cfg.roots for r in args.root): raise ValueError('Unknown root alias')
+                if not 1<=args.minutes<=43200: raise ValueError('minutes must be 1..43200')
+                roots={r:str(cfg.roots[r]) for r in args.root}
+                print('WARNING: arbitrary code execution with ALL gateway-user permissions. CWD is NOT a sandbox.')
+                print('Commands can read/change files outside these roots, access user credentials, network and launch persistent processes.')
+                print('Separate action approvals are not a security boundary against arbitrary code. Revocation cannot stop detached processes.')
+                print(json.dumps({'roots':roots,'minutes':args.minutes},indent=2))
+                if not sys.stdin.isatty(): raise PermissionError('Interactive local terminal required')
+                if input('Type TRUST_ARBITRARY_COMMANDS to accept these risks: ')!='TRUST_ARBITRARY_COMMANDS':
+                    raise PermissionError('Trust not authorized')
+                print(json.dumps(store.trust_commands(roots,args.minutes*60),indent=2))
+            elif args.admin_action=='command-trust-status':
+                print(json.dumps(store.command_trust_status({r:str(p) for r,p in cfg.roots.items()}),indent=2))
+            elif args.admin_action=='revoke-command-trust':
+                _tty_confirm('Type AUTHORIZE to revoke persistent command trust: ')
+                print('REVOKED:',store.revoke_command_trust())
+            elif args.admin_action=='ssh-read-status':
+                print(json.dumps(gateway.ssh_read.status(args.host),indent=2))
+            elif args.admin_action=='ssh-read-grant':
+                from .ssh_read import MAX_MINUTES
+                catalog=gateway.ssh_read.catalog(args.host)
+                if not 1<=args.minutes<=MAX_MINUTES or any(x not in catalog for x in args.profile):
+                    raise ValueError('Invalid profile or duration')
+                print(json.dumps({'host':args.host,'minutes':args.minutes,'commands':{x:catalog[x][-1] for x in args.profile}},indent=2))
+                _tty_confirm('Type AUTHORIZE to permit repeated fixed read-only SSH queries until expiry: ')
+                print(json.dumps(gateway.ssh_read.activate(args.host,args.profile,args.minutes),indent=2))
+            elif args.admin_action=='ssh-read-revoke':
+                print('REVOKED:',gateway.ssh_read.revoke(args.host))
             elif args.admin_action=='revoke-grants':
-                _tty_confirm('Type AUTHORIZE to revoke all write grants: ')
+                _tty_confirm('Type AUTHORIZE to revoke all gateway grants: ')
                 print('REVOKED:',store.revoke_grants())
     except (RuntimeError,ValueError,PermissionError) as exc:
         print(f'ERROR: {exc}',file=sys.stderr);return 2

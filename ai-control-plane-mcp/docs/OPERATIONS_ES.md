@@ -1,0 +1,27 @@
+# ACP 2.4.8-rc1: operación y recuperación (19/12/2026)
+
+[English](OPERATIONS_EN.md) | [Instalación](INSTALL_ES.md) | [Seguridad](../SECURITY.md)
+
+La versión incluye bridge nativo, scheduler, registro Forge/Pax, monitor V9, ledger de lotes, UI V5, diagnóstico temporal, guardia semántica V7 y Durable R1. El catálogo combinado observado es de 65 herramientas (31 gateway + 34 locales). El conteo depende de la política; una instalación nueva no habilita automáticamente el piloto de proyectos ni expone workspaces arbitrarios.
+
+## Arranque diario
+
+En PowerShell administrador local interactivo, si se requiere ejecución elevada de confianza:
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+```
+Prefiere privilegios normales cuando sea posible; omite -Elevated. ExpectedTools 0 permite conteos alternativos reconocidos. No dupliques workers ni túneles. La salud local no prueba el handshake remoto. Verifica server_info, agent_info, list_roots y una consulta inocua de sesión nueva.
+
+## Instalación desde cero
+Sigue el README principal, instala el gateway WSL de la misma versión, crea la cuenta restringida, configura raíces locales y ejecutables Forge/Pax verificados, instala Python y psutil. Ejecuta cli-autonomy/install.ps1 con -Workspace, -Alias test, -DefaultAdapter forge, -EnableAutonomousAgents. La opción -EnableRecoverableBatches -ChatUrls requiere URLs canónicas exactas y consentimiento explícito. Configura el perfil privado pax-nvidia con clave local; nunca publiques claves. Para el piloto V7 específico se exige política local revisada (solo test, chat registrado, Forge, raíz ai_control_plane, id ACP-REAL-PILOT-20261215-v7); los artefactos fijados son locales y no se distribuyen: no habilites el piloto sin ellos. Una instalación en PC limpio aún no está certificada independientemente.
+
+## Instalación existente
+Ejecuta Update-ACP-OneShot.ps1 sin -Apply para comprobar hashes; drena trabajos, revisa lotes pendientes, detén worker/túnel localmente y ejecuta -Apply con confirmación. Conserva configuración y estado; restaura los archivos reemplazados en caso de error e imprime la ruta del respaldo. Solo actualiza Windows, no gateway WSL; verifica compatibilidad del gateway aparte. No uses los actualizadores incrementales anteriores; son referencias históricas, no instaladores independientes.
+
+## Lotes
+Preflight, despacho único con clave de idempotencia única, opt_in=true explícito y recoverable_active_view, URL original exacta. Finaliza el turno; restaura el componente original después de la interrupción (reabre/refresca si es necesario). Recupera batch_results hasta next=null; verifica digest independientemente; ACK una vez con Event ID y digest originales. COMPLETE o SUCCEEDED no implica éxito semántico. Nunca repitas despachos/entregas inciertos; reconcilia misma clave y lote existente. ACK confirma revisión, no éxito.
+
+D01-D07 demostraron entrega recuperable de alcance limitado, incluida expiración de lease de 30 minutos (D07-A, LEASE_RECOVERED, resultado pendiente 43m29s), reapertura y recuperación con evidencias de reinicio/apagado. D07-B aprobó entrega pero falló la tarea Forge. Los NO-GO históricos por latencia permanecen históricos. No hay SLA máximo de latencia de entrega. Se requiere el widget original restaurado; no hay garantía de despertar navegador cerrado ni de duración ilimitada ni de autenticación del origen. MCP Events es experimental aislado, no instalado ni certificado en Chat normal.
+
+## Seguridad y diagnóstico
+Forge Full/elevado hereda privilegios del SO, usa solo trabajos/workspaces confiables. La confianza de comandos arbitrarios es local, opt-in, acotada temporalmente y no es sandbox. Consulta/revoca con la ayuda admin del gateway; conserva aprobación local por defecto para trabajos no confiables. Ante fallos transitorios de initialize reintenta salud de solo lectura con backoff; no repitas escrituras. Mantén config, estado, grants, credenciales y URLs privadas fuera de git. No expongas HTTP del gateway a Internet.

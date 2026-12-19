@@ -1,3 +1,9 @@
+# Current release / Versión actual — 2026-12-19
+
+[English](../docs/OPERATIONS_EN.md) | [Español](../docs/OPERATIONS_ES.md)
+
+**2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.
+
 # CLI-independent agent autonomy bridge 2.1.0-rc1
 
 ## Experimental research grants 2.1.0-rc1 / Permisos de investigación experimentales
