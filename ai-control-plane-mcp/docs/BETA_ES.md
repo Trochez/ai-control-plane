@@ -36,4 +36,6 @@ Revocar exige confirmación local y no termina procesos desacoplados. Las aproba
 ## Aceptación y límites restantes
 MVP: delegación local durable, persistencia, revisión SHA-256/ACK, continuación recoverable_active_view al restaurar el widget original, recuperación del lease expirado, sin SLA máximo de entrega. Evidencias D01-D07 de alcance limitado; fallos históricos intactos. Gateway root con confianza arbitraria, ausencia universal de aprobaciones, reactivación con navegador cerrado y certificación integral de instalación en PC limpio quedan fuera. No repetir entregas inciertas.
 
+Certificado 2026-12-19: operaciones administrativas WSL mediante Root Broker V1 (`identity`, `gateway-metadata` únicamente) — ver [ADMIN_WSL_ES.md](ADMIN_WSL_ES.md). Reactivación con chat cerrado sigue pendiente — ver [CLOSED_CHAT_WAKEUP_ROADMAP_ES.md](CLOSED_CHAT_WAKEUP_ROADMAP_ES.md).
+
 Verificación beta Windows nativo: Check Standard/Trusted/ElevatedTrusted PASS; comprobación de grants existentes PASS; se rechazaron raíz desconocida y perfil incorrecto de inscripción. Cuenta gateway no root verificada; no se ejecutó inscripción, revocación, arranque, diagnóstico root ni reinicio de producción durante esta verificación. Pruebas previas de runtime: 28 bridge + 16 gateway PASS; CI anterior 3/3.

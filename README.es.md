@@ -15,6 +15,9 @@
 | Descubrimiento combinado local actual | **65**, verificado el 18/12/2026; catálogo alojado puede diferir |
 | CLI | Forge preferido localmente, Pax opcional; proveedor/modelo seleccionado nativamente |
 | Lotes/UI ChatGPT normal | Habilitados localmente; allowlist **solo test**, dos chats de prueba registrados |
+| Entrega recuperable active-view | **GO** — D01–D07 certificados 2026-12-18 (incl. expiración de lease de 30 min, D07-A `LEASE_RECOVERED`); se reanuda al restaurar el widget original |
+| Reactivación con chat cerrado | **Pendiente** — elegibilidad de MCP Events sin verificar (HTTP 429 en sonda de capacidades); ver [roadmap](ai-control-plane-mcp/docs/CLOSED_CHAT_WAKEUP_ROADMAP_ES.md) |
+| Operaciones administrativas WSL | **GO** — Root Broker V1 instalado y cualificado 2026-12-19 (`identity`, `gateway-metadata`); ver [guía](ai-control-plane-mcp/docs/ADMIN_WSL_ES.md) |
 | Entrega automática navegador | Pausa existente; no cualificada; conservar protección |
 | AB08 | Lote correctivo funcional verificado, 7.723 comprobaciones independientes |
 | AB09 / AB10 | Inicialización remota intermitente sin resolver; candidato de recuperación reforzada 257/257 pruebas, no desplegado ni cualificado en seguridad |
@@ -297,7 +300,7 @@ $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 python -B "$Base\normal_chat_notice.py" --config "$Base\config.json"
 ```
 
-**GO-NORMAL-BATCH de entrega durable desatendida sigue NO_GO.** La pausa de navegador existe en la instalación actual. No ejecutes antiguos experimentos de envío automático por navegador, borres la pausa, copies cookies, automatices verificación humana ni uses APIs privadas. La [documentación oficial de eventos MCP](https://developers.openai.com/plugins/build/mcp-events) y [UI de plugins](https://developers.openai.com/plugins/build/chatgpt-ui) distingue capacidades del host; no existe garantía verificada de reactivar un chat normal cerrado. La ejecución de trabajos reales y recuperación de resultados persistentes son utilizables hoy.
+**GO-NORMAL-BATCH de entrega recuperable active-view está certificado (D01–D07, 2026-12-18):** la entrega se reanuda al restaurar el widget original, incluida la expiración de lease de 30 minutos (D07-A `LEASE_RECOVERED`). **La entrega durable desatendida con el chat completamente cerrado sigue NO_GO.** La pausa de navegador existe en la instalación actual. No ejecutes antiguos experimentos de envío automático por navegador, borres la pausa, copies cookies, automatices verificación humana ni uses APIs privadas. La [documentación oficial de eventos MCP](https://developers.openai.com/plugins/build/mcp-events) y [UI de plugins](https://developers.openai.com/plugins/build/chatgpt-ui) distingue capacidades del host; no existe garantía verificada de reactivar un chat normal cerrado — ver el [roadmap de reactivación con chat cerrado](ai-control-plane-mcp/docs/CLOSED_CHAT_WAKEUP_ROADMAP_ES.md). La ejecución de trabajos reales y recuperación de resultados persistentes son utilizables hoy.
 
 ## 8. Actualizaciones protegidas y habilitación de lotes
 

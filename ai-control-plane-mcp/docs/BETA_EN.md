@@ -36,4 +36,6 @@ Revocation requires local confirmation and does not terminate detached processes
 ## Acceptance and remaining limits
 MVP: durable local delegation, persistent results, SHA-256 review/ACK, recoverable_active_view continuation with original widget restored, expiration recovery, no maximum delivery latency. D01-D07 evidence is scoped; historical failures unchanged. Root gateway with arbitrary command trust, universal approval-free operations, closed-browser wakeup and clean-PC end-to-end qualification are excluded. No result replay after uncertain delivery.
 
+Certified 2026-12-19: WSL administrative operations via Root Broker V1 (`identity`, `gateway-metadata` only) — see [ADMIN_WSL_EN.md](ADMIN_WSL_EN.md). Closed-chat wakeup remains pending — see [CLOSED_CHAT_WAKEUP_ROADMAP_EN.md](CLOSED_CHAT_WAKEUP_ROADMAP_EN.md).
+
 Beta profile verification on native Windows: Standard/Trusted/ElevatedTrusted Check PASS; eligible grant checks PASS; unknown root and wrong enrollment profile rejected. Gateway account verified non-root; no enrollment, revocation, start, root diagnostic or production restart was executed during verification. Existing runtime tests: 28 native bridge + 16 WSL gateway passed; prior CI 3/3. 

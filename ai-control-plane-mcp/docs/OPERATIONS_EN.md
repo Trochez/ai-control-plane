@@ -25,5 +25,7 @@ Preflight, submit one batch with unique idempotency key, explicit opt_in=true an
  
 D01-D07 demonstrated scoped recoverable delivery including expired 30-minute lease (D07-A, LEASE_RECOVERED, 43m29s result pending), reopen and restart/power-cycle recovery evidence. D07-B delivery passed but Forge workload failed. Historical latency NO-GOs remain historical. No maximum delivery latency criterion now. The original live widget is still required; no closed-browser wakeup or unlimited-duration guarantee, and no claim of authenticated host origin. MCP Events is isolated experimental code, not installed or certified for normal chat.
 
+[Root broker: scoped administration](ADMIN_WSL_EN.md)
+
 ## Security and troubleshooting
 Full/elevated Forge can access the OS with inherited privileges; only trusted workspaces/jobs. Arbitrary command trust is local, opt-in, time-bounded, not a sandbox. Inspect/revoke via gateway admin help; keep default local approvals for untrusted jobs. On transient initialize errors retry read-only health with backoff; don't replay writes. Keep real config, state, grants, credentials and chat URLs outside git. Never expose gateway HTTP publicly.
