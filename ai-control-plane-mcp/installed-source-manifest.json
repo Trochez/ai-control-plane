@@ -101,7 +101,9 @@
     "ai-control-plane-mcp/cli-autonomy/historical/Update-ACP-ForgeFull.ps1": "060ee5cb3117d65bc229552a82bc45061e5d8f8b2aa6d327ea2911e88a6b072b",
     "ai-control-plane-mcp/experimental/events/events_probe_r1.py": "e9af8ae178b6ca4e966b64f256b3b94c27f027421ade764f63361487940bbdc0",
     "ai-control-plane-mcp/experimental/events/test_events_probe_r1.py": "26ab7e9ee1d46ab56e4515823ed87fbb30ffa1af60ad45f6aa274a31ac0436f1",
-    "ai-control-plane-mcp/experimental/events/Start-ACP-Events-Probe-R1.ps1": "d37654fa19795373f03598ea97d7e61b466f7cad81118e6f24932b1ff8e3adeb"
+    "ai-control-plane-mcp/experimental/events/Start-ACP-Events-Probe-R1.ps1": "d37654fa19795373f03598ea97d7e61b466f7cad81118e6f24932b1ff8e3adeb",
+    "ai-control-plane-mcp/cli-autonomy/Start-ACP-Beta-OneShot.ps1": "64ea052529a6e3e61783cdfefef448f959165c4e62fe6cc80e5a2c7d23a229be"
   },
-  "notes": "Runtime source byte-identical to installation; test_bridge updated for current local catalog. Historical scripts preserved as reference, not active."
+  "notes": "Runtime source byte-identical to installation; test_bridge updated for current local catalog. Historical scripts preserved as reference, not active. Beta profile launcher is a new distribution helper, not a runtime change.",
+  "distribution": "0.0.1-beta.1"
 }

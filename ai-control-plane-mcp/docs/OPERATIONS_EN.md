@@ -1,5 +1,7 @@
 # ACP 2.4.8-rc1: operations and recovery (2026-12-19)
 
+[Beta operational profiles](BETA_EN.md)
+
 [Español](OPERATIONS_ES.md) | [Installation](INSTALL_EN.md) | [Security](../SECURITY.md)
 
 The snapshot includes the native bridge, worker scheduler, Forge/Pax registry, monitor V9, batch ledger, V5 UI, timing probe, semantic guard V7 and durable R1. The observed combined catalog is 65 (31 gateway + 34 local). Counts are policy-dependent; fresh installation does not automatically enable project pilot or expose arbitrary workspaces.
