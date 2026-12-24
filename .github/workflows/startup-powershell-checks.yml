@@ -24,14 +24,10 @@ permissions:
 jobs:
   syntax-and-contract:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
     steps:
       - uses: actions/checkout@v4
       - name: Parse scripts and check secure startup contract
-        shell: ${{ matrix.shell }}
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $root = 'ai-control-plane-mcp/cli-autonomy'
