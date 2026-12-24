@@ -132,10 +132,12 @@ For local-only STDIO skip the tunnel. Configure the client with the absolute Pyt
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Py = (Get-Command python.exe).Source
 $McpCommand = '"{0}" "{1}" --config "{2}" serve' -f $Py.Replace('\','/'),"$Base\bridge.py".Replace('\','/'),"$Base\config.json".Replace('\','/')
-$Profile = Join-Path $env:APPDATA 'tunnel-client\pax-nvidia.yaml'
+$TunnelProfileName = Read-Host 'New tunnel profile name (letters, digits, underscore or hyphen)'
+if ($TunnelProfileName -notmatch '^[A-Za-z0-9_-]{1,80}$') { throw 'Invalid tunnel profile name' }
+$Profile = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($TunnelProfileName + '.yaml')
 if (Test-Path $Profile) { throw 'Existing tunnel: review, do not overwrite' }
 $TunnelId = Read-Host 'Tunnel ID'
-tunnel-client init --sample sample_mcp_stdio_local --profile pax-nvidia --tunnel-id $TunnelId --mcp-command $McpCommand
+tunnel-client init --sample sample_mcp_stdio_local --profile $TunnelProfileName --tunnel-id $TunnelId --mcp-command $McpCommand
 if ($LASTEXITCODE -ne 0) { throw 'Tunnel init failed' }
 ```
 
@@ -153,7 +155,7 @@ if (-not $env:CONTROL_PLANE_API_KEY) {
         Remove-Variable secret,ptr -ErrorAction SilentlyContinue
     }
 }
-tunnel-client doctor --profile pax-nvidia --explain
+tunnel-client doctor --profile $TunnelProfileName --explain
 ```
 
 In an eligible ChatGPT workspace create/connect the custom MCP plugin using that same tunnel; select it in a normal chat. Refresh its discovery after a reviewed upgrade. If custom plugins or tunnel permissions are unavailable, use supported local STDIO; do not bypass access controls. [Plugin connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt).
