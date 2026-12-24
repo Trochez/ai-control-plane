@@ -27,7 +27,34 @@ Local worker health and `MCP_DISCOVERY_PASS` can succeed even when the tunnel ru
 # & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile'
 ```
 
-For unattended execution, inject `CONTROL_PLANE_API_KEY` securely into the **current process environment**, then use `-NonInteractive`. Missing credentials produce an immediate actionable error, not a hanging prompt. Never store the key in Git, YAML, command history, logs, or global environment settings. Clear the process variable after startup. Credentials entered in another terminal are not automatically available in this one.
+**Optional persistent enrollment (once per PC and Windows account).** In PowerShell, under the same account that runs MCP, enter a valid restricted tunnel runtime key.
+
+```powershell
+$Name = 'CONTROL_PLANE_API_KEY'
+$Secret = Read-Host 'Tunnel Runtime Key' -AsSecureString
+$Ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secret)
+try {
+    $Key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($Ptr)
+    if ([string]::IsNullOrWhiteSpace($Key)) { throw 'Empty key' }
+    [Environment]::SetEnvironmentVariable($Name, $Key, 'User')
+    [Environment]::SetEnvironmentVariable($Name, $Key, 'Process')
+    if ([Environment]::GetEnvironmentVariable($Name, 'User') -cne $Key) { throw 'Persistence failed' }
+    Write-Host 'TUNNEL_RUNTIME_KEY_PERSISTED=PASS'
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Ptr)
+    Remove-Variable Key, Secret, Ptr -ErrorAction SilentlyContinue
+}
+```
+
+The User variable survives reboot; it is not an encrypted vault and other processes under that account can read it. Do not use Machine scope or admin keys. For stronger isolation, use a secret manager and process injection with `-NonInteractive`. Never store the key in Git, YAML, arguments, history or logs. To rotate, repeat enrollment; to remove, use `[Environment]::SetEnvironmentVariable('CONTROL_PLANE_API_KEY', $null, 'User')` and `Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue`. Coordinate tunnel-client restart after rotation.
+
+Run OneShot with the registered profile (replace `mi-perfil`):
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'mi-perfil'
+```
+
+If the installed launcher is outdated, update it through the reviewed procedure; persistence does not prove remote connectivity. Verify `tunnel-client doctor`, `server_info` and `agent_info`.
 
 `-TunnelProfile pax-nvidia` remains the backward-compatible default **only**. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. If a tunnel is already active, its profile and connectivity remain unverified; confirm with `tunnel-client doctor`, `server_info`, and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
 
