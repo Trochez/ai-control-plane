@@ -195,6 +195,23 @@ $Start = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1'
 
 Las plantillas Forge usan `--mode bypass` nativo (Full); es distinto de elevar Windows como administrador. Full no es sandbox. Las solicitudes de adaptador remotas están sujetas a selección local. Omitir `adapter` conserva la preferencia local. La selección de proveedor/modelo es nativa; no hay modelo fijo. Usa clave de idempotencia nueva sin `session_id` para sesión nueva; la reanudación explícita usa clave nueva y session ID existente. El fallback seguro previo al lanzamiento no es repetición automática posterior al lanzamiento.
 
+
+### Diagnóstico: `LOCAL_READY=NO_GO: Tunnel runtime key missing`
+
+El worker local y `MCP_DISCOVERY_PASS` pueden funcionar incluso si falta la clave runtime del túnel. El lanzador busca `CONTROL_PLANE_API_KEY` en los entornos de proceso, Usuario y Equipo. En una terminal PowerShell **interactiva**, ahora solicita de forma segura una **clave runtime del túnel** restringida cuando falta. La entrada está oculta y no se imprime ni se guarda en Git o archivos de configuración. El nuevo proceso del túnel la hereda; no pases secretos como argumentos ni utilices una clave administrativa.
+
+```powershell
+# Solo para una instalación de 65 herramientas previamente verificada.
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+
+# Reutiliza un perfil existente diferente sin cambiar el ID del túnel:
+# & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'mi-perfil'
+```
+
+Para ejecución desatendida, inyecta `CONTROL_PLANE_API_KEY` de forma segura en el **entorno del proceso actual** y utiliza `-NonInteractive`. Si falta, se produce un error claro e inmediato en vez de una solicitud interactiva bloqueante. No guardes la clave en Git, YAML, historial de comandos, registros ni variables de entorno globales. Elimina la variable del proceso después del arranque. Las credenciales introducidas en otra terminal no se comparten automáticamente.
+
+`-TunnelProfile pax-nvidia` se conserva **solo por compatibilidad**. Selecciona el perfil ya asociado al ID real del túnel; no recrees un túnel funcional, cambies su ID ni dupliques clientes. El OneShot comprueba que exista el archivo de perfil, pero no certifica el handshake remoto. Si el túnel ya está activo, su perfil y conectividad siguen sin verificar; comprueba con `tunnel-client doctor`, `server_info` y `agent_info`. La actualización en GitHub no reemplaza automáticamente la copia en ejecución de `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; usa el actualizador revisado después de drenar trabajos.
+
 ## 5. Monitor OneShot y política de recursos
 
 ```powershell

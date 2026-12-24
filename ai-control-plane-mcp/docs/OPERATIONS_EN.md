@@ -14,6 +14,23 @@ In a local interactive Administrator PowerShell, when trusted elevated execution
 ```
 Prefer ordinary privileges otherwise; omit -Elevated. ExpectedTools 0 allows recognized alternate counts. Never duplicate workers/tunnels. Local readiness is not proof of remote handshake. Verify server_info, agent_info, list_roots and a read-only fresh-session probe.
  
+
+### Troubleshooting: `LOCAL_READY=NO_GO: Tunnel runtime key missing`
+
+Local worker health and `MCP_DISCOVERY_PASS` can succeed even when the tunnel runtime key is missing. The startup launcher checks `CONTROL_PLANE_API_KEY` in the process, User and Machine environments. In an **interactive** PowerShell terminal, it now prompts securely for a restricted **tunnel runtime key** if none is available. The input is hidden and is neither printed nor saved to source control or configuration files. It is inherited by the new tunnel process; never pass secrets as command-line arguments or use an admin API key.
+
+```powershell
+# Only for a previously verified 65-tool installation; otherwise use your actual count.
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+
+# Reuse a different existing profile without changing its tunnel ID:
+# & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile'
+```
+
+For unattended execution, inject `CONTROL_PLANE_API_KEY` securely into the **current process environment**, then use `-NonInteractive`. Missing credentials produce an immediate actionable error, not a hanging prompt. Never store the key in Git, YAML, command history, logs, or global environment settings. Clear the process variable after startup. Credentials entered in another terminal are not automatically available in this one.
+
+`-TunnelProfile pax-nvidia` remains the backward-compatible default **only**. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. If a tunnel is already active, its profile and connectivity remain unverified; confirm with `tunnel-client doctor`, `server_info`, and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
+
 ## Fresh installation
 Follow the root README, install the WSL gateway from the same source snapshot, create the restricted service account, configure local roots and verified Forge/Pax executables, install Python and psutil. Invoke cli-autonomy/install.ps1 with -Workspace, -Alias test, -DefaultAdapter forge, -EnableAutonomousAgents. Optional -EnableRecoverableBatches -ChatUrls requires exact canonical chat URLs and explicit opt-in. Configure private tunnel profile pax-nvidia with runtime key injected locally; never commit keys. For configuration-specific pilot V7 use explicit reviewed local policy (test only, registered chat, Forge, ai_control_plane root, id ACP-REAL-PILOT-20261215-v7); pinned evidence artifacts are local and not shipped, so do not enable the pilot without them. A clean-PC install has not been independently tested.
 
