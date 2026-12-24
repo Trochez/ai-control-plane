@@ -27,7 +27,34 @@ El worker local y `MCP_DISCOVERY_PASS` pueden funcionar incluso si falta la clav
 # & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'mi-perfil'
 ```
 
-Para ejecución desatendida, inyecta `CONTROL_PLANE_API_KEY` de forma segura en el **entorno del proceso actual** y utiliza `-NonInteractive`. Si falta, se produce un error claro e inmediato en vez de una solicitud interactiva bloqueante. No guardes la clave en Git, YAML, historial de comandos, registros ni variables de entorno globales. Elimina la variable del proceso después del arranque. Las credenciales introducidas en otra terminal no se comparten automáticamente.
+**Configuración persistente opcional (una vez por PC y cuenta de Windows).** En PowerShell, bajo la misma cuenta que ejecuta MCP, introduce una clave runtime restringida y válida.
+
+```powershell
+$Name = 'CONTROL_PLANE_API_KEY'
+$Secret = Read-Host 'Tunnel Runtime Key' -AsSecureString
+$Ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secret)
+try {
+    $Key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($Ptr)
+    if ([string]::IsNullOrWhiteSpace($Key)) { throw 'Empty key' }
+    [Environment]::SetEnvironmentVariable($Name, $Key, 'User')
+    [Environment]::SetEnvironmentVariable($Name, $Key, 'Process')
+    if ([Environment]::GetEnvironmentVariable($Name, 'User') -cne $Key) { throw 'Persistence failed' }
+    Write-Host 'TUNNEL_RUNTIME_KEY_PERSISTED=PASS'
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Ptr)
+    Remove-Variable Key, Secret, Ptr -ErrorAction SilentlyContinue
+}
+```
+
+La variable de Usuario persiste tras reiniciar; no es un almacén cifrado y otros procesos de la cuenta pueden leerla. No uses ámbito Machine ni claves administrativas. Si necesitas aislamiento más fuerte, usa un gestor de secretos e inyección al proceso con `-NonInteractive`. Nunca guardes la clave en Git, YAML, argumentos, historial o logs. Para rotarla, repite el bloque; para eliminarla, usa `[Environment]::SetEnvironmentVariable('CONTROL_PLANE_API_KEY', $null, 'User')` y `Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue`. Reinicia el cliente del túnel de forma coordinada después de rotar.
+
+Ejecuta el OneShot con el perfil registrado (sustituye `mi-perfil`):
+
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'mi-perfil'
+```
+
+Si la copia instalada es antigua, actualízala mediante el procedimiento revisado; la persistencia no demuestra conectividad remota. Verifica `tunnel-client doctor`, `server_info` y `agent_info`.
 
 `-TunnelProfile pax-nvidia` se conserva **solo por compatibilidad**. Selecciona el perfil ya asociado al ID real del túnel; no recrees un túnel funcional, cambies su ID ni dupliques clientes. El OneShot comprueba que exista el archivo de perfil, pero no certifica el handshake remoto. Si el túnel ya está activo, su perfil y conectividad siguen sin verificar; comprueba con `tunnel-client doctor`, `server_info` y `agent_info`. La actualización en GitHub no reemplaza automáticamente la copia en ejecución de `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; usa el actualizador revisado después de drenar trabajos.
 
