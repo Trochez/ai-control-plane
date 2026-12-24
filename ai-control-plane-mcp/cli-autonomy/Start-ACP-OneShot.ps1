@@ -11,13 +11,15 @@ param(
     [switch]$SelectOnly,
     [string]$ForgePath = '',
     [switch]$RequireResearchGrant,
-    [switch]$Elevated
+    [switch]$Elevated,
+    [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile = 'pax-nvidia',
+    [switch]$NonInteractive
 )
 $ErrorActionPreference = 'Stop'
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Bridge = Join-Path $Base 'bridge.py'
 $Cfg = Join-Path $Base 'config.json'
-$Profile = Join-Path $env:APPDATA 'tunnel-client\pax-nvidia.yaml'
+$Profile = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($TunnelProfile + '.yaml')
 $Worker = Join-Path $Base 'start-worker.ps1'
 $Tunnel = Join-Path $Base 'start-tunnel.ps1'
 $Probe = Join-Path $Base 'probe.py'
@@ -36,13 +38,16 @@ function Get-WorkerProcesses {
         $_.CommandLine -match '\bworker\b'
     }
 }
-function Start-Console([string]$File) {
+function Start-Console([string]$File, [string[]]$ExtraArgs=@()) {
     $shell = (Get-Process -Id $PID).Path
-    Start-Process -FilePath $shell -ArgumentList ('-NoProfile -NoExit -File "' + $File + '"') -WorkingDirectory $Base
+    $arguments = '-NoProfile -NoExit -File "' + $File + '"'
+    foreach ($arg in $ExtraArgs) { $arguments += ' "' + $arg.Replace('"','') + '"' }
+    Start-Process -FilePath $shell -ArgumentList $arguments -WorkingDirectory $Base
 }
 function Get-Tunnels {
     Get-Process -Name tunnel-client -ErrorAction SilentlyContinue
 }
+$promptedRuntimeKey = $false
 try {
     foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe)) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing: $f" }
@@ -144,7 +149,23 @@ try {
     $key = $env:CONTROL_PLANE_API_KEY
     if ([string]::IsNullOrWhiteSpace($key)) { $key = [Environment]::GetEnvironmentVariable('CONTROL_PLANE_API_KEY','User') }
     if ([string]::IsNullOrWhiteSpace($key)) { $key = [Environment]::GetEnvironmentVariable('CONTROL_PLANE_API_KEY','Machine') }
-    if ([string]::IsNullOrWhiteSpace($key)) { throw 'Tunnel runtime key missing.' }
+    if ([string]::IsNullOrWhiteSpace($key)) {
+        if ($NonInteractive -or [Console]::IsInputRedirected -or -not [Environment]::UserInteractive) {
+            throw 'Tunnel runtime key missing. Interactive users: rerun without -NonInteractive to enter a restricted runtime key. Unattended users: inject CONTROL_PLANE_API_KEY into the process environment; never use an admin API key.'
+        }
+        Write-Warning 'Tunnel runtime key missing. Enter a restricted runtime key; input is hidden and is not saved.'
+        $promptedRuntimeKey = $true
+        $secureKey = Read-Host 'Tunnel runtime API key' -AsSecureString
+        $keyPtr = [IntPtr]::Zero
+        try {
+            $keyPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
+            $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($keyPtr)
+        } finally {
+            if ($keyPtr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($keyPtr) }
+            Remove-Variable secureKey,keyPtr -ErrorAction SilentlyContinue
+        }
+        if ([string]::IsNullOrWhiteSpace($key)) { throw 'Tunnel runtime key missing: empty input.' }
+    }
     Write-Host 'RUNTIME_KEY_PRESENT=PASS'
     $doctor = Get-Doctor
     if ($doctor.workspaces -notcontains $Workspace -or $doctor.blocked_workspaces -contains $Workspace) {
@@ -181,7 +202,7 @@ try {
     if (@(Get-Tunnels).Count -gt 0) {
         Write-Host 'TUNNEL=ALREADY_ACTIVE (profile and connectivity not verified)'
     } else {
-        Start-Console $Tunnel
+        Start-Console $Tunnel -ExtraArgs @('-TunnelProfile', $TunnelProfile)
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
         do { Start-Sleep -Seconds 1 } until (@(Get-Tunnels).Count -gt 0 -or (Get-Date) -ge $deadline)
         if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel process missing; inspect its terminal.' }
@@ -198,4 +219,6 @@ try {
 } catch {
     Write-Host "LOCAL_READY=NO_GO: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
+} finally {
+    if ($promptedRuntimeKey) { Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue }
 }

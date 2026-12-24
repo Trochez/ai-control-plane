@@ -1,0 +1,53 @@
+name: Startup PowerShell checks
+
+on:
+  pull_request:
+    paths:
+      - 'ai-control-plane-mcp/cli-autonomy/Start-ACP-OneShot.ps1'
+      - 'ai-control-plane-mcp/cli-autonomy/Start-ACP-Beta-OneShot.ps1'
+      - 'ai-control-plane-mcp/cli-autonomy/start-tunnel.ps1'
+      - 'README.md'
+      - 'README.es.md'
+      - 'ai-control-plane-mcp/docs/OPERATIONS_EN.md'
+      - 'ai-control-plane-mcp/docs/OPERATIONS_ES.md'
+      - '.github/workflows/startup-powershell-checks.yml'
+  push:
+    paths:
+      - 'ai-control-plane-mcp/cli-autonomy/Start-ACP-OneShot.ps1'
+      - 'ai-control-plane-mcp/cli-autonomy/Start-ACP-Beta-OneShot.ps1'
+      - 'ai-control-plane-mcp/cli-autonomy/start-tunnel.ps1'
+      - '.github/workflows/startup-powershell-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-and-contract:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse scripts and check secure startup contract
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'ai-control-plane-mcp/cli-autonomy'
+          foreach ($name in @('Start-ACP-OneShot.ps1','Start-ACP-Beta-OneShot.ps1','start-tunnel.ps1')) {
+            $tokens = $null
+            $parseErrors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $name), [ref]$tokens, [ref]$parseErrors)
+            if (@($parseErrors).Count -ne 0) { throw "$name parser errors: $($parseErrors -join '; ')" }
+          }
+          $launcher = Get-Content -LiteralPath (Join-Path $root 'Start-ACP-OneShot.ps1') -Raw
+          $tunnel = Get-Content -LiteralPath (Join-Path $root 'start-tunnel.ps1') -Raw
+          $beta = Get-Content -LiteralPath (Join-Path $root 'Start-ACP-Beta-OneShot.ps1') -Raw
+          if ($launcher -notmatch "Read-Host 'Tunnel runtime API key' -AsSecureString") { throw 'Secure prompt missing' }
+          if ($launcher -notmatch 'IsInputRedirected' -or $launcher -notmatch '\$NonInteractive') { throw 'Unattended fail-closed guard missing' }
+          if ($launcher -notmatch 'ZeroFreeBSTR') { throw 'Secure-string cleanup missing' }
+          if ($launcher -notmatch 'Start-Console \$Tunnel -ExtraArgs') { throw 'Tunnel profile forwarding missing' }
+          if ($launcher -notmatch 'promptedRuntimeKey') { throw 'Temporary environment cleanup missing' }
+          if ($tunnel -notmatch 'doctor --profile \$TunnelProfile' -or $tunnel -notmatch 'run --profile \$TunnelProfile') { throw 'Tunnel profile wiring missing' }
+          if ($beta -notmatch 'TunnelProfile=\$TunnelProfile' -or $beta -notmatch 'NonInteractive=\$NonInteractive') { throw 'Beta forwarding missing' }
+          foreach ($doc in @('README.md','README.es.md','ai-control-plane-mcp/docs/OPERATIONS_EN.md','ai-control-plane-mcp/docs/OPERATIONS_ES.md')) {
+            if (-not (Select-String -Path $doc -SimpleMatch 'Tunnel runtime key missing' -Quiet)) { throw "Missing troubleshooting in $doc" }
+          }
+          Write-Host 'STARTUP_SYNTAX_AND_CONTRACT=PASS'

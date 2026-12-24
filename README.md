@@ -132,10 +132,12 @@ For local-only STDIO skip the tunnel. Configure the client with the absolute Pyt
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Py = (Get-Command python.exe).Source
 $McpCommand = '"{0}" "{1}" --config "{2}" serve' -f $Py.Replace('\','/'),"$Base\bridge.py".Replace('\','/'),"$Base\config.json".Replace('\','/')
-$Profile = Join-Path $env:APPDATA 'tunnel-client\pax-nvidia.yaml'
+$TunnelProfileName = Read-Host 'New tunnel profile name (letters, digits, underscore or hyphen)'
+if ($TunnelProfileName -notmatch '^[A-Za-z0-9_-]{1,80}$') { throw 'Invalid tunnel profile name' }
+$Profile = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($TunnelProfileName + '.yaml')
 if (Test-Path $Profile) { throw 'Existing tunnel: review, do not overwrite' }
 $TunnelId = Read-Host 'Tunnel ID'
-tunnel-client init --sample sample_mcp_stdio_local --profile pax-nvidia --tunnel-id $TunnelId --mcp-command $McpCommand
+tunnel-client init --sample sample_mcp_stdio_local --profile $TunnelProfileName --tunnel-id $TunnelId --mcp-command $McpCommand
 if ($LASTEXITCODE -ne 0) { throw 'Tunnel init failed' }
 ```
 
@@ -153,7 +155,7 @@ if (-not $env:CONTROL_PLANE_API_KEY) {
         Remove-Variable secret,ptr -ErrorAction SilentlyContinue
     }
 }
-tunnel-client doctor --profile pax-nvidia --explain
+tunnel-client doctor --profile $TunnelProfileName --explain
 ```
 
 In an eligible ChatGPT workspace create/connect the custom MCP plugin using that same tunnel; select it in a normal chat. Refresh its discovery after a reviewed upgrade. If custom plugins or tunnel permissions are unavailable, use supported local STDIO; do not bypass access controls. [Plugin connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt).
@@ -194,6 +196,23 @@ $Start = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1'
 ```
 
 Forge templates use native `--mode bypass` (Full); this is separate from Windows administrator elevation. Full is not a sandbox. Remote adapter requests are subject to local selection. Omitting `adapter` preserves the local preference. Existing provider/model selection is native; no model is hardcoded. Use a new idempotency key without `session_id` for a new session; explicit resume uses a new key and the existing session ID. Safe prelaunch fallback is not automatic replay after launch.
+
+
+### Troubleshooting: `LOCAL_READY=NO_GO: Tunnel runtime key missing`
+
+Local worker health and `MCP_DISCOVERY_PASS` can succeed even when the tunnel runtime key is missing. The startup launcher checks `CONTROL_PLANE_API_KEY` in the process, User and Machine environments. In an **interactive** PowerShell terminal, it now prompts securely for a restricted **tunnel runtime key** if none is available. The input is hidden and is neither printed nor saved to source control or configuration files. It is inherited by the new tunnel process; never pass secrets as command-line arguments or use an admin API key.
+
+```powershell
+# Only for a previously verified 65-tool installation; otherwise use your actual count.
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+
+# Reuse a different existing profile without changing its tunnel ID:
+# & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile'
+```
+
+For unattended execution, inject `CONTROL_PLANE_API_KEY` securely into the **current process environment**, then use `-NonInteractive`. Missing credentials produce an immediate actionable error, not a hanging prompt. Never store the key in Git, YAML, command history, logs, or global environment settings. Clear the process variable after startup. Credentials entered in another terminal are not automatically available in this one.
+
+`-TunnelProfile pax-nvidia` remains the backward-compatible default **only**. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. If a tunnel is already active, its profile and connectivity remain unverified; confirm with `tunnel-client doctor`, `server_info`, and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
 
 ## 5. Monitor OneShot and resource policy
 
