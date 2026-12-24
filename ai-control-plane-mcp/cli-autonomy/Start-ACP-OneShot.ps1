@@ -47,6 +47,7 @@ function Start-Console([string]$File, [string[]]$ExtraArgs=@()) {
 function Get-Tunnels {
     Get-Process -Name tunnel-client -ErrorAction SilentlyContinue
 }
+$promptedRuntimeKey = $false
 try {
     foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe)) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing: $f" }
@@ -153,6 +154,7 @@ try {
             throw 'Tunnel runtime key missing. Interactive users: rerun without -NonInteractive to enter a restricted runtime key. Unattended users: inject CONTROL_PLANE_API_KEY into the process environment; never use an admin API key.'
         }
         Write-Warning 'Tunnel runtime key missing. Enter a restricted runtime key; input is hidden and is not saved.'
+        $promptedRuntimeKey = $true
         $secureKey = Read-Host 'Tunnel runtime API key' -AsSecureString
         $keyPtr = [IntPtr]::Zero
         try {
@@ -217,4 +219,6 @@ try {
 } catch {
     Write-Host "LOCAL_READY=NO_GO: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
+ finally {
+    if ($promptedRuntimeKey) { Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue }
 }
