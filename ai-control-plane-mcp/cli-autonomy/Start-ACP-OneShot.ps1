@@ -219,6 +219,6 @@ try {
 } catch {
     Write-Host "LOCAL_READY=NO_GO: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
- finally {
+} finally {
     if ($promptedRuntimeKey) { Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue }
 }
