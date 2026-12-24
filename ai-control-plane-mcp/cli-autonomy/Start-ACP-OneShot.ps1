@@ -200,7 +200,7 @@ try {
     if (@(Get-Tunnels).Count -gt 0) {
         Write-Host 'TUNNEL=ALREADY_ACTIVE (profile and connectivity not verified)'
     } else {
-        Start-Console $Tunnel @('-TunnelProfile', $TunnelProfile)
+        Start-Console $Tunnel -ExtraArgs @('-TunnelProfile', $TunnelProfile)
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
         do { Start-Sleep -Seconds 1 } until (@(Get-Tunnels).Count -gt 0 -or (Get-Date) -ge $deadline)
         if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel process missing; inspect its terminal.' }
