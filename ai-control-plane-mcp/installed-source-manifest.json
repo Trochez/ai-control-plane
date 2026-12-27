@@ -109,7 +109,7 @@
     "ai-control-plane-mcp/cli-autonomy/Launch-ACP-Background.vbs": "3d688c70425f5d19a8436d5fb68087192763319e37fa3c0fb0a22de713e9840d",
     "ai-control-plane-mcp/cli-autonomy/Start-ACP-TunnelBackground.ps1": "5ac7539e22b98d18cf870fe67ac2549644fb7c7ab8965672b82005b32f9e2d52",
     "ai-control-plane-mcp/cli-autonomy/ACP-WorkerTask.ps1": "f741ee167b27f7c0745d8a3987ed0c4c3ee8a1f93032eab30d7dec627df8a167",
-    "ai-control-plane-mcp/cli-autonomy/test_background.py": "f4f035a0413040102f700f1acce192a5c7ed137b51ccf37faf32a0bee49d5cb0",
+    "ai-control-plane-mcp/cli-autonomy/test_background.py": "30904f75760f2de1d2f971098adea5a482ab51704d740e8202a74ae4f8ad9cec",
     "ai-control-plane-mcp/cli-autonomy/Update-ACP-OneShot.ps1": "1ee2a35231e53f1c12d2265d40d9a6d81249bde74ffd2a4bc0a0b1f5936e9680"
   },
   "notes": "Background worker and launcher source candidate; hashes describe repository bytes, not installed parity. Historical scripts preserved as reference. Distribution and protocol versions unchanged pending acceptance.",

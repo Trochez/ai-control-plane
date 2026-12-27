@@ -28,12 +28,22 @@ class BackgroundProcessTests(unittest.TestCase):
         self.assertEqual(p.stderr.strip(), "diagnostic")
 
     @unittest.skipUnless(os.name == "nt", "requires Windows console APIs")
-    def test_no_attached_console(self):
+    def test_no_visible_console_or_foreground(self):
+        # CREATE_NO_WINDOW can still have a headless/pseudoconsole association.
+        # Measure the Win32 window itself, not the number of console processes.
         p = subprocess.run([sys.executable, "-c",
-                            "import ctypes; a=(ctypes.c_ulong*16)(); print(ctypes.windll.kernel32.GetConsoleProcessList(a,16))"],
+                            "import ctypes,json; k=ctypes.windll.kernel32; u=ctypes.windll.user32; "
+                            "k.GetConsoleWindow.restype=ctypes.c_void_p; u.GetForegroundWindow.restype=ctypes.c_void_p; "
+                            "u.IsWindowVisible.argtypes=[ctypes.c_void_p]; h=k.GetConsoleWindow(); "
+                            "a=(ctypes.c_ulong*16)(); "
+                            "print(json.dumps({'count':k.GetConsoleProcessList(a,16),'visible':bool(h and u.IsWindowVisible(h)),"
+                            "'foreground':bool(h and h==u.GetForegroundWindow())}))"],
                            capture_output=True, text=True, creationflags=console_flags(),
                            check=True, timeout=10)
-        self.assertEqual(p.stdout.strip(), "0")
+        observed = json.loads(p.stdout)
+        print("CONSOLE_OBSERVATION", observed)
+        self.assertFalse(observed["visible"])
+        self.assertFalse(observed["foreground"])
 
 
     def test_guardian_restarts_fixture_and_excludes_second_guardian(self):
@@ -95,9 +105,12 @@ class BackgroundProcessTests(unittest.TestCase):
             state = root / "state"
             (root / "config.json").write_text(json.dumps({"state_dir": str(state)}), encoding="utf-8")
             (root / "bridge.py").write_text(
-                "import ctypes,os\nfrom pathlib import Path\n"
-                "a=(ctypes.c_ulong*16)(); Path('observed.txt').write_text(str(ctypes.windll.kernel32.GetConsoleProcessList(a,16))"
-                "+' '+str('CONTROL_PLANE_API_KEY' in os.environ))\n", encoding="utf-8")
+                "import ctypes,os,json\nfrom pathlib import Path\n"
+                "k=ctypes.windll.kernel32; u=ctypes.windll.user32; k.GetConsoleWindow.restype=ctypes.c_void_p; "
+                "u.GetForegroundWindow.restype=ctypes.c_void_p; u.IsWindowVisible.argtypes=[ctypes.c_void_p]; h=k.GetConsoleWindow()\n"
+                "a=(ctypes.c_ulong*16)(); result={'count':k.GetConsoleProcessList(a,16),'visible':bool(h and u.IsWindowVisible(h)),"
+                "'foreground':bool(h and h==u.GetForegroundWindow()),'key_present':'CONTROL_PLANE_API_KEY' in os.environ}\n"
+                "Path('observed.tmp').write_text(json.dumps(result)); Path('observed.tmp').replace('observed.txt')\n", encoding="utf-8")
             host = Path(os.environ["SystemRoot"]) / "System32" / "wscript.exe"
             command = [str(host), "//B", "//Nologo", str(root / "Launch-ACP-Background.vbs")]
             invalid = subprocess.run(command + ["arbitrary"], timeout=10)
@@ -109,7 +122,11 @@ class BackgroundProcessTests(unittest.TestCase):
                 while not (root / "observed.txt").exists() and time.monotonic() < deadline and proc.poll() is None:
                     time.sleep(.1)
                 self.assertTrue((root / "observed.txt").exists(), f"WSH exit: {proc.poll()}")
-                self.assertEqual((root / "observed.txt").read_text(), "0 False")
+                observed = json.loads((root / "observed.txt").read_text())
+                print("WSH_CONSOLE_OBSERVATION", observed)
+                self.assertFalse(observed["visible"])
+                self.assertFalse(observed["foreground"])
+                self.assertFalse(observed["key_present"])
             finally:
                 children = psutil.Process(proc.pid).children(recursive=True) if proc.poll() is None else []
                 if proc.poll() is None:
