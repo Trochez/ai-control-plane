@@ -1,5 +1,8 @@
 # Current release / Versión actual — 2026-12-19
 
+**Candidato de worker silencioso:** consulta [inicio, migración, rollback y aceptación en Windows](BACKGROUND_WORKER_ES.md). No declares paridad sin CI y pruebas reales; el OneShot incluye `-VisibleConsoles` para diagnóstico explícito.
+
+
 [English](OPERATIONS_EN.md) | [Español](OPERATIONS_ES.md)
 
 **2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.

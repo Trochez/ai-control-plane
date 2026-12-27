@@ -1,4 +1,5 @@
 """Fixed timing probe, test-only. No LLM, arbitrary commands or shell."""
+import acp_background
 import hashlib,json,math,os,re,shutil,subprocess,sys,tempfile,time,uuid
 from pathlib import Path
 import adaptive_dag,adaptive_lifecycle,adaptive_cancel
@@ -86,7 +87,7 @@ def run(q,j):
         with tempfile.TemporaryDirectory(prefix="acp-timing-probe-") as root,tempfile.TemporaryFile() as out:
             q.mark_launching(j)
             start=time.monotonic();wall=time.time()
-            p=subprocess.Popen([sys.executable,"-I","-B","-c",CHILD,str(n)],cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.DEVNULL,shell=False)
+            p=subprocess.Popen([sys.executable,"-I","-B","-c",CHILD,str(n)],cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.DEVNULL,shell=False,creationflags=acp_background.console_flags())
             born=adaptive_lifecycle.birth(p.pid);q.mark_launched(j,p.pid,born)
             if born is None:raise RuntimeError("Unverified child")
             records=[];observations=[];next_at=INTERVAL

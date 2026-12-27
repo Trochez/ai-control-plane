@@ -2,7 +2,9 @@
 param([ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile='pax-nvidia')
 $ErrorActionPreference='Stop'
 $Base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
-$Py=(Get-Command python.exe).Source
+$pin=Join-Path $Base 'worker-python.path'
+$Py=if(Test-Path -LiteralPath $pin){(Get-Content -LiteralPath $pin -Raw).Trim()}else{(Get-Command python.exe).Source}
+if(!(Test-Path -LiteralPath $Py -PathType Leaf)){throw 'Configured worker Python executable is missing.'}
 $TC=(Get-Command tunnel-client.exe).Source
 if(Get-Process tunnel-client -ErrorAction SilentlyContinue){throw 'Stop existing tunnel first; no duplicate tunnel clients.'}
 if(-not $env:CONTROL_PLANE_API_KEY){throw 'Use the local terminal that already has the existing tunnel runtime key loaded.'}

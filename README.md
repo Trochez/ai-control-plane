@@ -1,5 +1,8 @@
 # AI Control Plane — MCP bridge, durable CLI agents and normal ChatGPT
 
+**Background worker candidate:** see [Windows startup, migration, rollback and acceptance](ai-control-plane-mcp/docs/BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
+
+
 **Distribution: v0.0.1-beta.1** — [Beta profiles and OneShot](ai-control-plane-mcp/docs/BETA_EN.md).
 
 [Current release / operations](ai-control-plane-mcp/docs/OPERATIONS_EN.md)

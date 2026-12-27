@@ -1,6 +1,7 @@
+import acp_background
 import json,subprocess,sys
 from pathlib import Path
-p=subprocess.Popen([sys.executable,str(Path(__file__).with_name("bridge.py")),"--config",sys.argv[1],"serve"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf-8")
+p=subprocess.Popen([sys.executable,str(Path(__file__).with_name("bridge.py")),"--config",sys.argv[1],"serve"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,encoding="utf-8",creationflags=acp_background.console_flags())
 def rpc(r):
     p.stdin.write(json.dumps(r)+"\n"); p.stdin.flush()
     if "id" in r:

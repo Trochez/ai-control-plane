@@ -10,7 +10,8 @@ param(
  [string]$Distro='Ubuntu',
  [switch]$VerifyWslRoot,
  [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile='pax-nvidia',
- [switch]$NonInteractive
+ [switch]$NonInteractive,
+ [switch]$VisibleConsoles
 )
 $ErrorActionPreference='Stop'
 $trusted=$Profile -in @('Trusted','ElevatedTrusted')
@@ -61,7 +62,7 @@ if($trusted -and $Action -ne 'Revoke'){
 [ordered]@{distribution='0.0.1-beta.1';profile=$Profile;action=$Action;windows_admin=$isAdmin;gateway_uid=[int]$uid[0];expected_tools=$ExpectedTools;missing_trusted_roots=$missing;other_approval_actions_unchanged=$true;trust_isolation=$false} | ConvertTo-Json -Compress
 if($missing.Count){throw ('Missing or expired local command trust: '+($missing -join ', '))}
 if($Action -eq 'Start'){
- $launch=@{Workspace=$Workspace;ExpectedTools=$ExpectedTools;TunnelProfile=$TunnelProfile;NonInteractive=$NonInteractive}
+ $launch=@{Workspace=$Workspace;ExpectedTools=$ExpectedTools;TunnelProfile=$TunnelProfile;NonInteractive=$NonInteractive;VisibleConsoles=$VisibleConsoles}
  if($elevated){$launch.Elevated=$true}
  & $launcher @launch
 }

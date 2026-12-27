@@ -1,5 +1,8 @@
 # ACP 2.4.8-rc1: operations and recovery (2026-12-19)
 
+**Background worker candidate:** see [Windows startup, migration, rollback and acceptance](BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
+
+
 [Beta operational profiles](BETA_EN.md)
 
 [Español](OPERATIONS_ES.md) | [Installation](INSTALL_EN.md) | [Security](../SECURITY.md)

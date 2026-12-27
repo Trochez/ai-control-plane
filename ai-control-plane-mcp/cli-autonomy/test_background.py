@@ -1,0 +1,127 @@
+"""Real subprocess tests; Windows-only console assertion is not mocked."""
+import os
+import subprocess
+import sys
+import unittest
+import tempfile
+from pathlib import Path
+import json
+import shutil
+import time
+import psutil
+
+from acp_background import console_flags
+
+
+class BackgroundProcessTests(unittest.TestCase):
+    def test_flags_platform(self):
+        self.assertEqual(console_flags(), subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+
+    def test_pipes_arguments_and_exit_status(self):
+        value = 'path with spaces / "quoted text"'
+        p = subprocess.run([sys.executable, "-c",
+                            "import sys; print(sys.argv[1]); print('diagnostic',file=sys.stderr); sys.exit(7)",
+                            value], capture_output=True, text=True,
+                           creationflags=console_flags(), timeout=10)
+        self.assertEqual(p.returncode, 7)
+        self.assertEqual(p.stdout.strip(), value)
+        self.assertEqual(p.stderr.strip(), "diagnostic")
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows console APIs")
+    def test_no_attached_console(self):
+        p = subprocess.run([sys.executable, "-c",
+                            "import ctypes; a=(ctypes.c_ulong*16)(); print(ctypes.windll.kernel32.GetConsoleProcessList(a,16))"],
+                           capture_output=True, text=True, creationflags=console_flags(),
+                           check=True, timeout=10)
+        self.assertEqual(p.stdout.strip(), "0")
+
+
+    def test_guardian_restarts_fixture_and_excludes_second_guardian(self):
+        # Test fixture only; live MCP recovery must be certified separately.
+        with tempfile.TemporaryDirectory(prefix="ACP path with spaces ") as raw:
+            root = Path(raw)
+            state = root / "state"
+            config = root / "config.json"
+            config.write_text(json.dumps({"state_dir": str(state)}), encoding="utf-8")
+            for name in ("acp_worker_supervisor.py", "acp_background.py"):
+                shutil.copyfile(Path(__file__).with_name(name), root / name)
+            (root / "bridge.py").write_text(
+                "from pathlib import Path\nimport sys,time\n"
+                "with Path('runs.txt').open('a') as f: f.write('started\\n')\n"
+                "print('fixture stdout',flush=True); print('fixture stderr',file=sys.stderr,flush=True)\n"
+                "time.sleep(.3); sys.exit(7)\n", encoding="utf-8")
+            argv = [sys.executable, "-c",
+                    "import sys; from acp_worker_supervisor import supervise; from pathlib import Path; sys.exit(supervise(Path('config.json'),.2))"]
+            proc = subprocess.Popen(argv, cwd=root, creationflags=console_flags())
+            try:
+                deadline = time.monotonic() + 10
+                while not (root / "runs.txt").exists() and time.monotonic() < deadline:
+                    time.sleep(.05)
+                self.assertTrue((root / "runs.txt").exists())
+                second = subprocess.run(argv, cwd=root, creationflags=console_flags(), timeout=5)
+                self.assertEqual(second.returncode, 0)
+                while time.monotonic() < deadline:
+                    events = (state / "worker-supervisor.jsonl").read_text().splitlines()
+                    if sum('"event": "WORKER_EXITED"' in line for line in events) >= 2:
+                        break
+                    time.sleep(.05)
+                else:
+                    self.fail("No second real fixture exit observed")
+                self.assertEqual(sum('"event": "SUPERVISOR_STARTED"' in line for line in events), 1)
+                self.assertTrue(any('"exit_code": 7' in line for line in events))
+                self.assertIn("fixture stdout", (state / "worker-guardian.out.log.previous").read_text())
+                self.assertIn("fixture stderr", (state / "worker-guardian.err.log.previous").read_text())
+            finally:
+                children = psutil.Process(proc.pid).children(recursive=True) if proc.poll() is None else []
+                if proc.poll() is None:
+                    proc.terminate()
+                proc.wait(timeout=5)
+                for child in children:
+                    try:
+                        child.kill()
+                    except psutil.NoSuchProcess:
+                        pass
+                psutil.wait_procs(children, timeout=5)
+
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows Script Host")
+    def test_wscript_fixed_worker_launcher(self):
+        # Actual Windows launcher with an isolated fixture, no task/ACP data changes.
+        with tempfile.TemporaryDirectory(prefix="ACP Unicode dir ") as raw:
+            root = Path(raw)
+            for name in ("Launch-ACP-Background.vbs", "acp_worker_supervisor.py", "acp_background.py"):
+                shutil.copyfile(Path(__file__).with_name(name), root / name)
+            (root / "worker-python.path").write_text(sys.executable + "\n", encoding="utf-8-sig")
+            state = root / "state"
+            (root / "config.json").write_text(json.dumps({"state_dir": str(state)}), encoding="utf-8")
+            (root / "bridge.py").write_text(
+                "import ctypes,os\nfrom pathlib import Path\n"
+                "a=(ctypes.c_ulong*16)(); Path('observed.txt').write_text(str(ctypes.windll.kernel32.GetConsoleProcessList(a,16))"
+                "+' '+str('CONTROL_PLANE_API_KEY' in os.environ))\n", encoding="utf-8")
+            host = Path(os.environ["SystemRoot"]) / "System32" / "wscript.exe"
+            command = [str(host), "//B", "//Nologo", str(root / "Launch-ACP-Background.vbs")]
+            invalid = subprocess.run(command + ["arbitrary"], timeout=10)
+            self.assertEqual(invalid.returncode, 64)
+            env = dict(os.environ, CONTROL_PLANE_API_KEY="fixture-not-a-real-key")
+            proc = subprocess.Popen(command + ["worker"], env=env)
+            try:
+                deadline = time.monotonic() + 20
+                while not (root / "observed.txt").exists() and time.monotonic() < deadline and proc.poll() is None:
+                    time.sleep(.1)
+                self.assertTrue((root / "observed.txt").exists(), f"WSH exit: {proc.poll()}")
+                self.assertEqual((root / "observed.txt").read_text(), "0 False")
+            finally:
+                children = psutil.Process(proc.pid).children(recursive=True) if proc.poll() is None else []
+                if proc.poll() is None:
+                    proc.terminate()
+                proc.wait(timeout=5)
+                for child in children:
+                    try:
+                        child.kill()
+                    except psutil.NoSuchProcess:
+                        pass
+                psutil.wait_procs(children, timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

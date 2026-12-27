@@ -5,6 +5,7 @@ enabled test workspace can submit this profile. A known child exit can be
 recovered; supervisor death/unknown process ownership still blocks recovery.
 """
 from __future__ import annotations
+import acp_background
 import hashlib,json,os,re,shutil,subprocess,sys,time,uuid
 from pathlib import Path
 import adaptive_lifecycle,adaptive_cancel
@@ -121,7 +122,7 @@ def run(q,j):
                 d.execute("INSERT INTO acp_recovery_attempt(job_id,epoch,owner_pid,owner_born,phase) VALUES(?,?,?,?,'LAUNCHING')",(job,epoch,owner,owner_born))
                 adaptive_lifecycle.launching(d,job)
             env={k:v for k,v in os.environ.items() if k.upper() in {"SYSTEMROOT","WINDIR","TEMP","TMP","TMPDIR","LANG","LC_ALL"}}
-            p=subprocess.Popen(child_argv(q.path,job,epoch),cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,shell=False)
+            p=subprocess.Popen(child_argv(q.path,job,epoch),cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,shell=False,creationflags=acp_background.console_flags())
             born=adaptive_lifecycle.birth(p.pid);started=time.time()
             with q.db(True) as d:
                 d.execute("UPDATE acp_recovery_attempt SET phase='LAUNCHED',pid=?,born=?,launched=? WHERE job_id=? AND epoch=? AND owner_pid=? AND owner_born=?",(p.pid,born,started,job,epoch,owner,owner_born))

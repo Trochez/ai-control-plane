@@ -1,5 +1,8 @@
 # ACP 2.4.8-rc1: operación y recuperación (19/12/2026)
 
+**Candidato de worker silencioso:** consulta [inicio, migración, rollback y aceptación en Windows](BACKGROUND_WORKER_ES.md). No declares paridad sin CI y pruebas reales; el OneShot incluye `-VisibleConsoles` para diagnóstico explícito.
+
+
 [Perfiles operativos beta](BETA_ES.md)
 
 [English](OPERATIONS_EN.md) | [Instalación](INSTALL_ES.md) | [Seguridad](../SECURITY.md)

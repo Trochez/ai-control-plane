@@ -1,4 +1,5 @@
 """Operator-local native CLI discovery. Register only while bridge is stopped."""
+import acp_background
 import argparse, json, os, shutil, subprocess, tempfile
 from pathlib import Path
 import bridge
@@ -11,7 +12,7 @@ def executable(name, explicit=None):
     return str(p)
 
 def help_text(path,*args):
-    p=subprocess.run([path,*args,"--help"],capture_output=True,encoding="utf-8",errors="replace",timeout=20,stdin=subprocess.DEVNULL,shell=False)
+    p=subprocess.run([path,*args,"--help"],capture_output=True,encoding="utf-8",errors="replace",timeout=20,stdin=subprocess.DEVNULL,shell=False,creationflags=acp_background.console_flags())
     if p.returncode: raise ValueError("CLI help failed")
     return p.stdout
 

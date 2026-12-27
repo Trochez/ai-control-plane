@@ -13,14 +13,17 @@ param(
     [switch]$RequireResearchGrant,
     [switch]$Elevated,
     [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile = 'pax-nvidia',
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [switch]$VisibleConsoles
 )
 $ErrorActionPreference = 'Stop'
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Bridge = Join-Path $Base 'bridge.py'
 $Cfg = Join-Path $Base 'config.json'
 $Profile = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($TunnelProfile + '.yaml')
-$Worker = Join-Path $Base 'start-worker.ps1'
+$Worker = Join-Path $Base 'Watch-ACP-Worker.ps1'
+$Background = Join-Path $Base 'Launch-ACP-Background.vbs'
+$TunnelBackground = Join-Path $Base 'Start-ACP-TunnelBackground.ps1'
 $Tunnel = Join-Path $Base 'start-tunnel.ps1'
 $Probe = Join-Path $Base 'probe.py'
 
@@ -44,15 +47,23 @@ function Start-Console([string]$File, [string[]]$ExtraArgs=@()) {
     foreach ($arg in $ExtraArgs) { $arguments += ' "' + $arg.Replace('"','') + '"' }
     Start-Process -FilePath $shell -ArgumentList $arguments -WorkingDirectory $Base
 }
+function Start-ACPBackground([ValidateSet('worker','tunnel')][string]$Mode) {
+    $arguments = '//B //Nologo "' + $Background + '" ' + $Mode
+    if ($Mode -eq 'tunnel') { $arguments += ' ' + $TunnelProfile }
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\wscript.exe') -ArgumentList $arguments -WorkingDirectory $Base
+}
 function Get-Tunnels {
     Get-Process -Name tunnel-client -ErrorAction SilentlyContinue
 }
 $promptedRuntimeKey = $false
 try {
-    foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe)) {
+    foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe,$Background,$TunnelBackground)) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing: $f" }
     }
-    $Python = (Get-Command python.exe -ErrorAction Stop).Source
+    $pin = Join-Path $Base 'worker-python.path'
+    $Python = if (Test-Path -LiteralPath $pin) { (Get-Content -LiteralPath $pin -Raw).Trim() } else { (Get-Command python.exe -ErrorAction Stop).Source }
+    if (!(Test-Path -LiteralPath $pin -PathType Leaf)) { throw 'Worker Python pin missing; use the reviewed updater.' }
+    if (!(Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'Configured worker Python executable is missing.' }
     $null = Get-Command tunnel-client.exe -ErrorAction Stop
     # Register new executables only when the worker and gateway are stopped.
     $bridgeProcesses=@(Get-CimInstance Win32_Process | Where-Object {
@@ -185,7 +196,7 @@ try {
         if ($doctor.worker_alive -eq $true) {Write-Host 'WORKER_STALE_HEARTBEAT=IGNORED'}
         # Do not give the new worker the tunnel credential.
         Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
-        try { Start-Console $Worker } finally { $env:CONTROL_PLANE_API_KEY = $key }
+        try { if ($VisibleConsoles) { Start-Console $Worker } else { Start-ACPBackground worker } } finally { $env:CONTROL_PLANE_API_KEY = $key }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
         # PID and creation time are independently verified by the new doctor.
         $ready=$false
@@ -194,7 +205,7 @@ try {
             $ready=$ps.Count -eq 1 -and $doctor.worker_alive -eq $true -and $doctor.worker_identity.verified -eq $true -and $doctor.worker_identity.pid -eq $ps[0].ProcessId
             if ($Elevated) {$ready=$ready -and $doctor.worker_identity.elevated -eq $true}
         } until ($ready -or (Get-Date) -ge $deadline)
-        if (-not $ready) {throw 'Fresh worker identity, heartbeat or elevation missing; inspect its terminal.'}
+        if (-not $ready) {throw 'Fresh worker identity, heartbeat or elevation missing; inspect ACP state logs (or the explicitly requested console).'}
         Write-Host 'WORKER=PASS'
     }
     $env:CONTROL_PLANE_API_KEY = $key
@@ -202,12 +213,12 @@ try {
     if (@(Get-Tunnels).Count -gt 0) {
         Write-Host 'TUNNEL=ALREADY_ACTIVE (profile and connectivity not verified)'
     } else {
-        Start-Console $Tunnel -ExtraArgs @('-TunnelProfile', $TunnelProfile)
+        if ($VisibleConsoles) { Start-Console $Tunnel -ExtraArgs @('-TunnelProfile', $TunnelProfile) } else { Start-ACPBackground tunnel }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
         do { Start-Sleep -Seconds 1 } until (@(Get-Tunnels).Count -gt 0 -or (Get-Date) -ge $deadline)
-        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel process missing; inspect its terminal.' }
+        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel process missing; inspect ACP state logs (or the explicitly requested console).' }
         Start-Sleep -Seconds 2
-        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel exited; inspect its terminal.' }
+        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel exited; inspect ACP state logs (or the explicitly requested console).' }
         Write-Host 'TUNNEL_PROCESS=PASS (not a remote handshake)'
     }
     $doctor = Get-Doctor

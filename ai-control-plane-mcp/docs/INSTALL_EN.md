@@ -1,5 +1,8 @@
 # Current release / Versión actual — 2026-12-19
 
+**Background worker candidate:** see [Windows startup, migration, rollback and acceptance](BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
+
+
 [English](OPERATIONS_EN.md) | [Español](OPERATIONS_ES.md)
 
 **2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.

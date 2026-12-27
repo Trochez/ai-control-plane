@@ -1,6 +1,7 @@
 """CLI-independent ACP job queue and stdio proxy. Python 3.11+, stdlib."""
 import argparse, concurrent.futures, contextlib, hashlib, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
+import acp_background
 import research_policy
 import adaptive_policy, adaptive_schema, adaptive_admission, adaptive_resources, adaptive_dag, adaptive_safety, adaptive_lifecycle
 import threading, shutil
@@ -497,7 +498,7 @@ def run_job(q,j):
                     argv,stream=forge_stream_argv(a,progress_plan.instrument(j,reporting))
                     worktree_scheduler.before_launch(q,j,execution_cwd)
                     q.mark_launching(j)
-                    p=subprocess.Popen(argv,cwd=execution_cwd,env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,shell=False,start_new_session=os.name!="nt")
+                    p=subprocess.Popen(argv,cwd=execution_cwd,env=env,stdin=subprocess.DEVNULL,stdout=out,stderr=err,shell=False,start_new_session=os.name!="nt",creationflags=acp_background.console_flags())
                     break
                 except OSError:
                     if contract is not None or managed:raise
@@ -513,7 +514,7 @@ def run_job(q,j):
             elif timed_out:
                 state="TIMED_OUT"; error="Inactivity threshold exceeded; process tree quiescence confirmed"
                 if os.name=="nt":
-                    subprocess.run([str(Path(os.environ["SystemRoot"])/"System32"/"taskkill.exe"),"/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15,check=False)
+                    subprocess.run([str(Path(os.environ["SystemRoot"])/"System32"/"taskkill.exe"),"/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=15,check=False,creationflags=acp_background.console_flags())
                 else:
                     import signal
                     os.killpg(p.pid,signal.SIGKILL)
@@ -629,7 +630,7 @@ spec("research_capabilities","Discover actual grants and supported research oper
 class Legacy:
     def __init__(self,argv):
         env={k:v for k,v in os.environ.items() if not k.upper().startswith("CONTROL_PLANE_")}
-        self.p=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=None,text=True,encoding="utf-8",bufsize=1,env=env)
+        self.p=subprocess.Popen(argv,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=None,text=True,encoding="utf-8",bufsize=1,env=env,creationflags=acp_background.console_flags())
     def call(self,r):
         self.p.stdin.write(js(r)+"\n"); self.p.stdin.flush()
         if "id" not in r: return None
