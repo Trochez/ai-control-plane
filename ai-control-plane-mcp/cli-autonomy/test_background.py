@@ -140,5 +140,70 @@ class BackgroundProcessTests(unittest.TestCase):
                 psutil.wait_procs(children, timeout=5)
 
 
+    @unittest.skipUnless(os.name == "nt", "requires Windows PowerShell 5.1 and WSH")
+    def test_wscript_tunnel_native_stderr_and_exit(self):
+        # Exercise the real fixed WSH tunnel entry point with a harmless native
+        # subprocess; it logs to stderr BEFORE remaining alive and returning.
+        # No real tunnel, key, ACP installation or network is used.
+        host = Path(os.environ["SystemRoot"]) / "System32" / "wscript.exe"
+        for code in (0, 7):
+            with self.subTest(code=code), tempfile.TemporaryDirectory(prefix="ACP tunnel path ") as raw:
+                root = Path(raw)
+                state = root / "state directory"
+                for name in ("Launch-ACP-Background.vbs", "Start-ACP-TunnelBackground.ps1"):
+                    shutil.copyfile(Path(__file__).with_name(name), root / name)
+                (root / "config.json").write_text(json.dumps({"state_dir": str(state)}), encoding="utf-8")
+                (root / "python.path").write_text(sys.executable, encoding="utf-8-sig")
+                (root / "fixture.py").write_text(
+                    "import ctypes, json, os, sys, time\nfrom pathlib import Path\n"
+                    "k=ctypes.windll.kernel32; u=ctypes.windll.user32; "
+                    "k.GetConsoleWindow.restype=ctypes.c_void_p; u.GetForegroundWindow.restype=ctypes.c_void_p; "
+                    "u.IsWindowVisible.argtypes=[ctypes.c_void_p]; h=k.GetConsoleWindow()\n"
+                    "print('fixture stdout: '+sys.argv[1],flush=True)\n"
+                    "print('fixture native stderr',file=sys.stderr,flush=True)\n"
+                    "time.sleep(2)\n"
+                    "Path('after-stderr.tmp').write_text(json.dumps({'visible':bool(h and u.IsWindowVisible(h)),"
+                    "'foreground':bool(h and h==u.GetForegroundWindow()),"
+                    "'key_inherited':os.environ.get('CONTROL_PLANE_API_KEY')=='fixture-not-a-real-key'}))\n"
+                    "Path('after-stderr.tmp').replace('after-stderr.json')\n"
+                    "sys.exit(int(sys.argv[2]))\n", encoding="utf-8")
+                (root / "start-tunnel.ps1").write_text(
+                    "[CmdletBinding()]\nparam([string]$TunnelProfile)\n"
+                    "$ErrorActionPreference='Stop'\n"
+                    "$py=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'python.path') -Raw).Trim()\n"
+                    "& $py (Join-Path $PSScriptRoot 'fixture.py') $TunnelProfile " + str(code) + "\n"
+                    "exit $LASTEXITCODE\n", encoding="ascii")
+                env = dict(os.environ, CONTROL_PLANE_API_KEY="fixture-not-a-real-key")
+                proc = subprocess.Popen([str(host), "//B", "//Nologo", str(root / "Launch-ACP-Background.vbs"),
+                                         "tunnel", "fixture-profile"], env=env)
+                try:
+                    self.assertEqual(proc.wait(timeout=40), code)
+                    observed = json.loads((root / "after-stderr.json").read_text())
+                    self.assertFalse(observed["visible"])
+                    self.assertFalse(observed["foreground"])
+                    self.assertTrue(observed["key_inherited"])
+                    out = (state / "tunnel-background.out.log").read_text(errors="replace")
+                    err = (state / "tunnel-background.err.log").read_text(errors="replace")
+                    log = (state / "tunnel-background.log").read_text(errors="replace")
+                    self.assertIn("fixture stdout: fixture-profile", out)
+                    self.assertIn("fixture native stderr", err)
+                    self.assertNotIn("fixture native stderr", out)
+                    self.assertNotIn("fixture-not-a-real-key", out + err + log)
+                    self.assertIn("Tunnel launcher exited: " + str(code), log)
+                    self.assertNotIn("RemoteException", log)
+                    print("PS51_TUNNEL_NATIVE_STDERR", code, observed)
+                finally:
+                    children = psutil.Process(proc.pid).children(recursive=True) if proc.poll() is None else []
+                    if proc.poll() is None:
+                        proc.terminate()
+                    proc.wait(timeout=5)
+                    for child in children:
+                        try:
+                            child.kill()
+                        except psutil.NoSuchProcess:
+                            pass
+                    psutil.wait_procs(children, timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()

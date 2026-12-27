@@ -13,4 +13,6 @@ try{
  & $TC doctor --profile $TunnelProfile --explain
  if($LASTEXITCODE -ne 0){throw 'Tunnel doctor failed'}
  & $TC run --profile $TunnelProfile
+ $tunnelExitCode=$LASTEXITCODE
 }finally{Remove-Item Env:MCP_COMMAND -ErrorAction SilentlyContinue}
+exit $tunnelExitCode

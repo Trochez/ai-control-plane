@@ -210,16 +210,30 @@ try {
     }
     $env:CONTROL_PLANE_API_KEY = $key
     Remove-Variable key -ErrorAction SilentlyContinue
-    if (@(Get-Tunnels).Count -gt 0) {
+    $tunnels = @(Get-Tunnels)
+    if ($tunnels.Count -gt 1) { throw 'Multiple tunnel clients; inspect locally.' }
+    if ($tunnels.Count -eq 1) {
         Write-Host 'TUNNEL=ALREADY_ACTIVE (profile and connectivity not verified)'
     } else {
         if ($VisibleConsoles) { Start-Console $Tunnel -ExtraArgs @('-TunnelProfile', $TunnelProfile) } else { Start-ACPBackground tunnel }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
-        do { Start-Sleep -Seconds 1 } until (@(Get-Tunnels).Count -gt 0 -or (Get-Date) -ge $deadline)
-        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel process missing; inspect ACP state logs (or the explicitly requested console).' }
-        Start-Sleep -Seconds 2
-        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel exited; inspect ACP state logs (or the explicitly requested console).' }
-        Write-Host 'TUNNEL_PROCESS=PASS (not a remote handshake)'
+        $stableId = 0
+        $stableSince = Get-Date
+        $ready = $false
+        do {
+            Start-Sleep -Seconds 1
+            $tunnels = @(Get-Tunnels)
+            if ($tunnels.Count -gt 1) { throw 'Multiple tunnel clients; inspect locally.' }
+            if ($tunnels.Count -eq 0) { $stableId = 0; continue }
+            if ($tunnels[0].Id -ne $stableId) {
+                $stableId = $tunnels[0].Id
+                $stableSince = Get-Date
+            } else {
+                $ready = ((Get-Date) - $stableSince).TotalSeconds -ge 5
+            }
+        } until ($ready -or (Get-Date) -ge $deadline)
+        if (-not $ready) { throw 'No stable tunnel process; inspect tunnel-background.out.log and tunnel-background.err.log (or the explicitly requested console).' }
+        Write-Host 'TUNNEL_PROCESS=PASS (same PID for 5 seconds; not a remote handshake)'
     }
     $doctor = Get-Doctor
     if ($doctor.worker_alive -ne $true -or $doctor.worker_identity.verified -ne $true -or @(Get-WorkerProcesses).Count -ne 1 -or $doctor.blocked_workspaces -contains $Workspace -or ($Elevated -and $doctor.worker_identity.elevated -ne $true)) { throw 'Final worker check failed.' }
