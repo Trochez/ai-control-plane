@@ -11,7 +11,8 @@ param(
  [switch]$VerifyWslRoot,
  [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile='pax-nvidia',
  [switch]$NonInteractive,
- [switch]$VisibleConsoles
+ [switch]$VisibleConsoles,
+ [switch]$DailyStart
 )
 $ErrorActionPreference='Stop'
 $trusted=$Profile -in @('Trusted','ElevatedTrusted')
@@ -20,6 +21,14 @@ $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 $principal=New-Object Security.Principal.WindowsPrincipal($identity)
 $isAdmin=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+if($DailyStart){
+ if($Action -ne 'Check'){throw 'DailyStart is read-only and only valid with -Action Check.'}
+ $gate=Join-Path $base 'Test-ACP-DailyStart.ps1'
+ if(!(Test-Path -LiteralPath $gate -PathType Leaf)){throw 'Daily startup gate missing.'}
+ & $gate -TunnelProfile $TunnelProfile -Distro $Distro
+ if($LASTEXITCODE -ne 0){throw 'Daily startup acceptance pending or failed; no component was started.'}
+ return
+}
 $launcher=Join-Path $base 'Start-ACP-OneShot.ps1'
 $wsl=(Get-Command wsl.exe -ErrorAction Stop).Source
 $mcp='/opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp'

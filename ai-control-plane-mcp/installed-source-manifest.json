@@ -102,7 +102,7 @@
     "ai-control-plane-mcp/experimental/events/events_probe_r1.py": "e9af8ae178b6ca4e966b64f256b3b94c27f027421ade764f63361487940bbdc0",
     "ai-control-plane-mcp/experimental/events/test_events_probe_r1.py": "26ab7e9ee1d46ab56e4515823ed87fbb30ffa1af60ad45f6aa274a31ac0436f1",
     "ai-control-plane-mcp/experimental/events/Start-ACP-Events-Probe-R1.ps1": "d37654fa19795373f03598ea97d7e61b466f7cad81118e6f24932b1ff8e3adeb",
-    "ai-control-plane-mcp/cli-autonomy/Start-ACP-Beta-OneShot.ps1": "e912e5415eece6e5deb2de08bf29332237428c7551d486add81797cc168c0bd3",
+    "ai-control-plane-mcp/cli-autonomy/Start-ACP-Beta-OneShot.ps1": "6218ffae75ff0861603acd80e3b2af6316586bb4a7828475c287646be94dff30",
     "ai-control-plane-mcp/cli-autonomy/acp_background.py": "451b58b1a2962c96beb00e6bf4c7d19952048303006c812e74168b5a3606ed10",
     "ai-control-plane-mcp/cli-autonomy/acp_worker_supervisor.py": "f549102a933ebe1e44ed33c954a8cd70418b22bc2dc6cbcbacd30eda6c1a6393",
     "ai-control-plane-mcp/cli-autonomy/Watch-ACP-Worker.ps1": "85c9d7f5af4a0d372ca4bec8e4e5c6ebfa282dd8a9b146873bf9a4683a4ad2ef",
@@ -110,7 +110,11 @@
     "ai-control-plane-mcp/cli-autonomy/Start-ACP-TunnelBackground.ps1": "71c48ddf3787bf82cdb6cefe309f3e5eeadf608a4943cf3e832c99fc081ff5b5",
     "ai-control-plane-mcp/cli-autonomy/ACP-WorkerTask.ps1": "f741ee167b27f7c0745d8a3987ed0c4c3ee8a1f93032eab30d7dec627df8a167",
     "ai-control-plane-mcp/cli-autonomy/test_background.py": "232efbe5b3a2dba02afb324eae88713ef27b286cc32fa25d6d02233d8b580d36",
-    "ai-control-plane-mcp/cli-autonomy/Update-ACP-OneShot.ps1": "1ee2a35231e53f1c12d2265d40d9a6d81249bde74ffd2a4bc0a0b1f5936e9680"
+    "ai-control-plane-mcp/cli-autonomy/Update-ACP-OneShot.ps1": "1ee2a35231e53f1c12d2265d40d9a6d81249bde74ffd2a4bc0a0b1f5936e9680",
+    "ai-control-plane-mcp/cli-autonomy/Test-ACP-DailyStart.ps1": "8bdc94a57fc90dbe304a3d09ae75d65f67bea8c9936d22e9761ea46cc7f8e64d",
+    "ai-control-plane-mcp/docs/OPERATIONS_EN.md": "c043421dacfbe8739799f731fd717140a1fbca3c8b067e8782bef5308b27b5b8",
+    "ai-control-plane-mcp/docs/OPERATIONS_ES.md": "74a66f5b7de17b2b96b3f382f190a753625f5368713b8c49e7b6a98bc67273fd",
+    "ai-control-plane-mcp/cli-autonomy/test_daily_start_gate.py": "6ab5366fda93ded68fd4532e9d76f070a9f5d37a4df57bca904d090f11e6a206"
   },
   "notes": "Background worker and PowerShell 5.1 tunnel launcher source candidate; hashes describe repository bytes, not installed parity. Historical scripts preserved as reference. Distribution and protocol versions unchanged pending acceptance.",
   "distribution": "0.0.1-beta.1"

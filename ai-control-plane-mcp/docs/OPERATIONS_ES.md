@@ -11,6 +11,14 @@ La versión incluye bridge nativo, scheduler, registro Forge/Pax, monitor V9, le
 
 ## Arranque diario
 
+La comprobación opcional de aceptación es de solo lectura: inspecciona el estado instalado sin iniciar componentes ni autorizar acciones. Desde PowerShell 5.1, usa el punto de entrada aprobado absoluto:
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-Beta-OneShot.ps1" -Action Check -DailyStart -ExpectedTools 65 -TunnelProfile 'pax-nvidia'
+```
+Exige que el CLI WSL exacto `/opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp` sea ejecutable como `acpmcp`. Inspecciona doctor/selfcheck del gateway instalado, descubrimiento local de 65 herramientas, identidad del worker, plantillas Forge Full, sonda configurada del proveedor, perfil/proceso de túnel seleccionado y diagnóstico de pendientes de solo lectura del gateway. La aceptación remota queda explícitamente pendiente hasta verificarla desde el cliente MCP conectado. No inicia servicios, crea autorizaciones ni modifica estado durable.
+
+**Esta comprobación falla de forma segura.** El repositorio no define una API de solo lectura para salud durable de trabajos, una sonda configurada del proveedor ni un canal de aceptación remota verificable; por eso `DAILY_START_READY=PENDING` es el resultado esperado hasta que esas integraciones aporten evidencia. No trates el inventario de componentes como aceptación funcional. No se ejecuta migración ni reversión; la migración requiere una copia/restauración local revisada y revertir significa restaurar los archivos y manifiesto previos sin detener ni modificar servicios desde esta comprobación.
+
 En PowerShell administrador local interactivo, si se requiere ejecución elevada de confianza:
 ```powershell
 & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated

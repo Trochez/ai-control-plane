@@ -11,6 +11,14 @@ The snapshot includes the native bridge, worker scheduler, Forge/Pax registry, m
 
 ## Daily startup
 
+The optional read-only acceptance gate verifies installed state without starting or authorizing components. From PowerShell 5.1, use the absolute approved entry point:
+```powershell
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-Beta-OneShot.ps1" -Action Check -DailyStart -ExpectedTools 65 -TunnelProfile 'pax-nvidia'
+```
+It requires the exact WSL CLI `/opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp` to be executable as `acpmcp`. It inspects installed gateway doctor/selfcheck, local 65-tool discovery, worker identity, Forge Full templates, configured provider probe, selected tunnel profile/process, and read-only gateway pending diagnostics. Remote acceptance remains explicitly pending until verified through the connected MCP client. It never starts services, creates authorization, or changes durable state.
+
+**This probe is intentionally fail-closed.** The repository does not define a check-only durable job-health API, configured provider probe, or remotely verifiable client acceptance channel; `DAILY_START_READY=PENDING` is therefore expected until those integrations provide evidence. Do not treat the component inventory as functional acceptance. No migration or rollback is executed; migration remains a reviewed local backup/restore operation, and rollback means restoring the prior files and manifest without stopping or changing services from this checker.
+
 In a local interactive Administrator PowerShell, when trusted elevated execution is required:
 ```powershell
 & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
