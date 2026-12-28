@@ -36,7 +36,7 @@ class DailyStartGateTests(unittest.TestCase):
                 ". (Join-Path $PSScriptRoot 'ACP-DailyHealth.ps1')\n"
                 "$py=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'python.path') -Raw).Trim()\n"
                 "foreach($code in @(0,7)) {$r=Invoke-ACPProbe $py @((Join-Path $PSScriptRoot 'fixture.py'),[string]$code);"
-                "if($r.Code -ne $code -or $r.Lines -notcontains 'out' -or !$r.StderrPresent){throw 'native streams/exit mismatch'}}\n"
+                "if($r.Code -ne $code -or $r.Lines -notcontains 'out' -or !$r.StderrPresent){throw ('native streams/exit mismatch expected='+$code+' actual='+$r.Code+' stderr='+$r.StderrPresent+' stdout='+($r.Lines -join '|'))}}\n"
                 "if(!(Test-ACPTunnelProfileCommandLine 'tunnel-client.exe run --profile \"fixture-profile\"' 'fixture-profile')){throw 'quoted profile rejected'}\n"
                 "if(Test-ACPTunnelProfileCommandLine 'tunnel-client.exe doctor --profile fixture-profile' 'fixture-profile'){throw 'doctor accepted'}\n"
                 "if(Test-ACPTunnelProfileCommandLine 'tunnel-client.exe run --profile different' 'fixture-profile'){throw 'wrong profile accepted'}\n"

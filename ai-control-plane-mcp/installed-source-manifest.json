@@ -114,8 +114,8 @@
     "ai-control-plane-mcp/cli-autonomy/Test-ACP-DailyStart.ps1": "86f4700fdc89dd8f29f54cdb28128155d00407bdc28f4349c7bc2a1bf19ae6d0",
     "ai-control-plane-mcp/docs/OPERATIONS_EN.md": "42d3c96fbc144f4eb0f7f4da6be659af987f17d6b08d8ce28e329b0975b14512",
     "ai-control-plane-mcp/docs/OPERATIONS_ES.md": "c18f2fd511763946abb867499b396ed7e5c6199eb3555710b0c27fa5b3281813",
-    "ai-control-plane-mcp/cli-autonomy/test_daily_start_gate.py": "6de71227d4ab4490b4e29345f5ef0b38086b926cbd26599fc39307ca613ad06c",
-    "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "826d07c6787183df5551ff6fe32f1f27c29769e0e359901a51b16444b35414dc"
+    "ai-control-plane-mcp/cli-autonomy/test_daily_start_gate.py": "e2a2a4f7ed641881abdf886fe58e303c042a59f3838c00b64ea40787243e89e3",
+    "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "cd10743167a8d64495b5be34a374933ad9dc0b32ec2ee330036041ae05194e58"
   },
   "notes": "Background worker and daily startup candidate; manifest hashes describe repository bytes, not live parity. Local readiness does not establish remote or durable acceptance. Historical scripts preserved; protocol versions unchanged pending acceptance.",
   "distribution": "0.0.1-beta.1"

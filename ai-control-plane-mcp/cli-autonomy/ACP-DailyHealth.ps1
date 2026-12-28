@@ -6,22 +6,31 @@ function Invoke-ACPProbe([string]$FilePath,[string[]]$Arguments,[int]$TimeoutSec
         if ($arg -match '["\r\n]' -or $arg.EndsWith('\')) { throw 'Invalid probe argument' }
     }
     $argLine = (@($Arguments | ForEach-Object { '"' + $_ + '"' }) -join ' ')
-    $dir = Join-Path ([IO.Path]::GetTempPath()) ('acp-daily-probe-' + [Guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Path $dir | Out-Null
-    $out = Join-Path $dir 'stdout.log'; $err = Join-Path $dir 'stderr.log'
-    $proc = $null
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $FilePath
+    $info.Arguments = $argLine
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $info
     try {
-        $proc = Start-Process -FilePath $FilePath -ArgumentList $argLine -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+        if (!$proc.Start()) { throw 'Read-only probe could not start' }
+        # Drain both native streams concurrently to avoid pipe deadlock and
+        # never use PowerShell stream merging (PS5.1 RemoteException).
+        $stdout = $proc.StandardOutput.ReadToEndAsync()
+        $stderr = $proc.StandardError.ReadToEndAsync()
         if (!$proc.WaitForExit($TimeoutSeconds * 1000)) {
-            # Terminate only this newly created read-only probe, never existing ACP services.
             try { $proc.Kill(); $proc.WaitForExit() } catch {}
             throw 'Read-only probe timed out'
         }
-        return @{Code=$proc.ExitCode; Lines=@(Get-Content -LiteralPath $out); StderrPresent=((Get-Item -LiteralPath $err).Length -gt 0)}
-    } finally {
-        if ($proc) { $proc.Dispose() }
-        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
-    }
+        # Bound the wait even if a descendant inherited a stream handle.
+        $tasks = [System.Threading.Tasks.Task[]]@($stdout,$stderr)
+        if (![System.Threading.Tasks.Task]::WaitAll($tasks,5000)) { throw 'Read-only probe streams did not close' }
+        $code = $proc.ExitCode
+        return @{Code=$code; Lines=@($stdout.Result -split '\r?\n'); StderrPresent=($stderr.Result.Length -gt 0)}
+    } finally { $proc.Dispose() }
 }
 function Test-ACPTunnelProfileCommandLine([string]$CommandLine,[string]$Profile) {
     if ([string]::IsNullOrWhiteSpace($CommandLine)) { return $false }
