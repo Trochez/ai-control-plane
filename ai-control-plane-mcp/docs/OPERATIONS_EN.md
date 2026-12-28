@@ -13,15 +13,13 @@ The snapshot includes the native bridge, worker scheduler, Forge/Pax registry, m
 
 The optional read-only acceptance gate verifies installed state without starting or authorizing components. From PowerShell 5.1, use the absolute approved entry point:
 ```powershell
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-Beta-OneShot.ps1" -Action Check -DailyStart -ExpectedTools 65 -TunnelProfile 'pax-nvidia'
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-Beta-OneShot.ps1" -Action Check -DailyStart -ExpectedTools 65 -TunnelProfile 'existing-profile' -ProviderPort 20128
 ```
-It requires the exact WSL CLI `/opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp` to be executable as `acpmcp`. It inspects installed gateway doctor/selfcheck, local 65-tool discovery, worker identity, Forge Full templates, configured provider probe, selected tunnel profile/process, and read-only gateway pending diagnostics. Remote acceptance remains explicitly pending until verified through the connected MCP client. It never starts services, creates authorization, or changes durable state.
-
-**This probe is intentionally fail-closed.** The repository does not define a check-only durable job-health API, configured provider probe, or remotely verifiable client acceptance channel; `DAILY_START_READY=PENDING` is therefore expected until those integrations provide evidence. Do not treat the component inventory as functional acceptance. No migration or rollback is executed; migration remains a reviewed local backup/restore operation, and rollback means restoring the prior files and manifest without stopping or changing services from this checker.
+Start with `-Action Start -DailyStart -Profile Elevated` from local Administrator PowerShell (or `-Profile Standard` without elevation); use `-Action Check -DailyStart` for checking only. Pass your actual tunnel profile and explicitly configured loopback provider port; 20128 is an example. The start path uses the existing guarded OneShot to start missing worker/tunnel only. The configured stdio gateway is invoked through the combined bridge, not an invented persistent service. The check path verifies the absolute WSL executable as acpmcp and checks the actual combined gateway RPC, 65 tools, worker identity, one guardian, Forge Full, configured TCP port and selected tunnel run profile. Existing mismatched tunnels are not stopped or duplicated. No arbitrary provider command or authorization is invoked. `DAILY_LOCAL_READY=PASS` means these local gates passed, not inference, remote chat acceptance or actual durable delivery. `DAILY_START_READY=PENDING_REMOTE` requires real client calls and a separate durable acceptance test. To approve a specific pending request locally, use `wsl.exe -d Ubuntu -u acpmcp --exec /opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp admin approve REQUEST_ID`; inspect the exact arguments before approving.
 
 In a local interactive Administrator PowerShell, when trusted elevated execution is required:
 ```powershell
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile' -ProviderPort 20128
 ```
 Prefer ordinary privileges otherwise; omit -Elevated. ExpectedTools 0 allows recognized alternate counts. Never duplicate workers/tunnels. Local readiness is not proof of remote handshake. Verify server_info, agent_info, list_roots and a read-only fresh-session probe.
  
@@ -32,7 +30,7 @@ Local worker health and `MCP_DISCOVERY_PASS` can succeed even when the tunnel ru
 
 ```powershell
 # Only for a previously verified 65-tool installation; otherwise use your actual count.
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile' -ProviderPort 20128
 
 # Reuse a different existing profile without changing its tunnel ID:
 # & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile'
@@ -67,7 +65,7 @@ Run OneShot with the registered profile (replace `mi-perfil`):
 
 If the installed launcher is outdated, update it through the reviewed procedure; persistence does not prove remote connectivity. Verify `tunnel-client doctor`, `server_info` and `agent_info`.
 
-`-TunnelProfile pax-nvidia` remains the backward-compatible default **only**. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. If a tunnel is already active, its profile and connectivity remain unverified; confirm with `tunnel-client doctor`, `server_info`, and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
+`-TunnelProfile pax-nvidia` remains the backward-compatible default **only**. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. An already active tunnel must match the selected run profile; a mismatched or unidentified tunnel is never stopped automatically. Confirm remote connectivity separately with `server_info` and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
 
 ## Fresh installation
 Follow the root README, install the WSL gateway from the same source snapshot, create the restricted service account, configure local roots and verified Forge/Pax executables, install Python and psutil. Invoke cli-autonomy/install.ps1 with -Workspace, -Alias test, -DefaultAdapter forge, -EnableAutonomousAgents. Optional -EnableRecoverableBatches -ChatUrls requires exact canonical chat URLs and explicit opt-in. Configure private tunnel profile pax-nvidia with runtime key injected locally; never commit keys. For configuration-specific pilot V7 use explicit reviewed local policy (test only, registered chat, Forge, ai_control_plane root, id ACP-REAL-PILOT-20261215-v7); pinned evidence artifacts are local and not shipped, so do not enable the pilot without them. A clean-PC install has not been independently tested.

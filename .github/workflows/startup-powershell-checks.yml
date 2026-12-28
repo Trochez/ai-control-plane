@@ -29,7 +29,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $root = 'ai-control-plane-mcp/cli-autonomy'
-          foreach ($name in @('Start-ACP-OneShot.ps1','Start-ACP-Beta-OneShot.ps1','start-tunnel.ps1','Watch-ACP-Worker.ps1','ACP-WorkerTask.ps1','Start-ACP-TunnelBackground.ps1','install.ps1','Update-ACP-OneShot.ps1')) {
+          foreach ($name in @('Start-ACP-OneShot.ps1','Start-ACP-Beta-OneShot.ps1','start-tunnel.ps1','Watch-ACP-Worker.ps1','ACP-WorkerTask.ps1','Start-ACP-TunnelBackground.ps1','ACP-DailyHealth.ps1','Test-ACP-DailyStart.ps1','install.ps1','Update-ACP-OneShot.ps1')) {
             $tokens = $null
             $parseErrors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $name), [ref]$tokens, [ref]$parseErrors)
@@ -69,6 +69,6 @@ jobs:
           }
           Push-Location ai-control-plane-mcp/cli-autonomy
           try {
-            python -m unittest -v test_bridge test_research_policy test_multicli test_background
+            python -m unittest -v test_bridge test_research_policy test_multicli test_background test_daily_start_gate
             if ($LASTEXITCODE -ne 0) { throw 'Windows background fixture/regression failed' }
           } finally { Pop-Location }

@@ -12,7 +12,8 @@ param(
  [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile='pax-nvidia',
  [switch]$NonInteractive,
  [switch]$VisibleConsoles,
- [switch]$DailyStart
+ [switch]$DailyStart,
+ [ValidateRange(0,65535)][int]$ProviderPort=0
 )
 $ErrorActionPreference='Stop'
 $trusted=$Profile -in @('Trusted','ElevatedTrusted')
@@ -21,11 +22,11 @@ $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 $principal=New-Object Security.Principal.WindowsPrincipal($identity)
 $isAdmin=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
-if($DailyStart){
- if($Action -ne 'Check'){throw 'DailyStart is read-only and only valid with -Action Check.'}
+if($DailyStart -and $Action -notin @('Check','Start')){throw 'DailyStart is valid with Check or Start only.'}
+if($DailyStart -and $Action -eq 'Check'){
  $gate=Join-Path $base 'Test-ACP-DailyStart.ps1'
  if(!(Test-Path -LiteralPath $gate -PathType Leaf)){throw 'Daily startup gate missing.'}
- & $gate -TunnelProfile $TunnelProfile -Distro $Distro
+ & $gate -TunnelProfile $TunnelProfile -Distro $Distro -ProviderPort $ProviderPort -ExpectedTools $ExpectedTools -Elevated:$elevated
  if($LASTEXITCODE -ne 0){throw 'Daily startup acceptance pending or failed; no component was started.'}
  return
 }
@@ -71,7 +72,7 @@ if($trusted -and $Action -ne 'Revoke'){
 [ordered]@{distribution='0.0.1-beta.1';profile=$Profile;action=$Action;windows_admin=$isAdmin;gateway_uid=[int]$uid[0];expected_tools=$ExpectedTools;missing_trusted_roots=$missing;other_approval_actions_unchanged=$true;trust_isolation=$false} | ConvertTo-Json -Compress
 if($missing.Count){throw ('Missing or expired local command trust: '+($missing -join ', '))}
 if($Action -eq 'Start'){
- $launch=@{Workspace=$Workspace;ExpectedTools=$ExpectedTools;TunnelProfile=$TunnelProfile;NonInteractive=$NonInteractive;VisibleConsoles=$VisibleConsoles}
+ $launch=@{Workspace=$Workspace;ExpectedTools=$ExpectedTools;TunnelProfile=$TunnelProfile;NonInteractive=$NonInteractive;VisibleConsoles=$VisibleConsoles;ProviderPort=$ProviderPort}
  if($elevated){$launch.Elevated=$true}
  & $launcher @launch
 }

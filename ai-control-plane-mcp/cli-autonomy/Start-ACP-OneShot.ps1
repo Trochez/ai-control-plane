@@ -26,6 +26,8 @@ $Background = Join-Path $Base 'Launch-ACP-Background.vbs'
 $TunnelBackground = Join-Path $Base 'Start-ACP-TunnelBackground.ps1'
 $Tunnel = Join-Path $Base 'start-tunnel.ps1'
 $Probe = Join-Path $Base 'probe.py'
+$DailyHealth = Join-Path $Base 'ACP-DailyHealth.ps1'
+. $DailyHealth
 
 function Get-Doctor {
     $lines = @(& $Python $Bridge --config $Cfg doctor)
@@ -65,6 +67,8 @@ try {
     if (!(Test-Path -LiteralPath $pin -PathType Leaf)) { throw 'Worker Python pin missing; use the reviewed updater.' }
     if (!(Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'Configured worker Python executable is missing.' }
     $null = Get-Command tunnel-client.exe -ErrorAction Stop
+    $identity = Get-ACPTunnelIdentity $TunnelProfile
+    if ($identity.Count -gt 0 -and !$identity.Match) { throw 'Existing tunnel profile or identity differs; do not restart it automatically. Explicitly select the actual profile or review locally.' }
     # Register new executables only when the worker and gateway are stopped.
     $bridgeProcesses=@(Get-CimInstance Win32_Process | Where-Object {
         $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -and
@@ -142,11 +146,12 @@ try {
     $env:PYTHONIOENCODING = 'utf-8'
     & $Python -c "import sys,locale; assert sys.version_info >= (3,11); assert sys.flags.utf8_mode == 1; assert sys.stdout.encoding.lower() == 'utf-8'; print('UTF8=PASS',chr(0x2705))"
     if ($LASTEXITCODE -ne 0) { throw 'Python UTF-8 check failed.' }
-    $discovery = @(& $Python $Probe $Cfg)
-    $discovery | Write-Output
-    $probeExit = $LASTEXITCODE
+    $discoveryResult = Invoke-ACPProbe $Python @($Probe,$Cfg) $StartupTimeoutSeconds
+    $discovery = @($discoveryResult.Lines)
+    $discovery | Where-Object { $_ -match '^(MCP_DISCOVERY_PASS:|GATEWAY_RPC=PASS)' } | Write-Output
+    $probeExit = $discoveryResult.Code
     $expectedLine = 'MCP_DISCOVERY_PASS: ' + $ExpectedTools
-    if ($probeExit -ne 0 -or ($ExpectedTools -gt 0 -and $discovery -notcontains $expectedLine)) {
+    if ($probeExit -ne 0 -or $discovery -notcontains 'GATEWAY_RPC=PASS' -or ($ExpectedTools -gt 0 -and $discovery -notcontains $expectedLine)) {
         throw "MCP discovery failed: expected $ExpectedTools tools"
     }
     if ($selection.available_adapters -notcontains $selection.default_adapter) {Write-Warning 'Active CLI unavailable; new tasks will route to an available fallback.'}
@@ -213,7 +218,7 @@ try {
     $tunnels = @(Get-Tunnels)
     if ($tunnels.Count -gt 1) { throw 'Multiple tunnel clients; inspect locally.' }
     if ($tunnels.Count -eq 1) {
-        Write-Host 'TUNNEL=ALREADY_ACTIVE (profile and connectivity not verified)'
+        Write-Host 'TUNNEL=ALREADY_ACTIVE (selected profile verified; remote connectivity not verified)'
     } else {
         if ($VisibleConsoles) { Start-Console $Tunnel -ExtraArgs @('-TunnelProfile', $TunnelProfile) } else { Start-ACPBackground tunnel }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
@@ -222,11 +227,12 @@ try {
         $ready = $false
         do {
             Start-Sleep -Seconds 1
-            $tunnels = @(Get-Tunnels)
-            if ($tunnels.Count -gt 1) { throw 'Multiple tunnel clients; inspect locally.' }
-            if ($tunnels.Count -eq 0) { $stableId = 0; continue }
-            if ($tunnels[0].Id -ne $stableId) {
-                $stableId = $tunnels[0].Id
+            $currentTunnel = Get-ACPTunnelIdentity $TunnelProfile
+            if ($currentTunnel.Count -gt 1) { throw 'Multiple tunnel clients; inspect locally.' }
+            # A transient doctor process is not a running tunnel.
+            if (!$currentTunnel.Match) { $stableId = 0; continue }
+            if ($currentTunnel.ProcessId -ne $stableId) {
+                $stableId = $currentTunnel.ProcessId
                 $stableSince = Get-Date
             } else {
                 $ready = ((Get-Date) - $stableSince).TotalSeconds -ge 5
@@ -237,12 +243,21 @@ try {
     }
     $doctor = Get-Doctor
     if ($doctor.worker_alive -ne $true -or $doctor.worker_identity.verified -ne $true -or @(Get-WorkerProcesses).Count -ne 1 -or $doctor.blocked_workspaces -contains $Workspace -or ($Elevated -and $doctor.worker_identity.elevated -ne $true)) { throw 'Final worker check failed.' }
+    $tunnelIdentity = Get-ACPTunnelIdentity $TunnelProfile
+    if (!$tunnelIdentity.Match) { throw 'Final tunnel identity or selected profile check failed.' }
+    Write-Host 'TUNNEL_PROFILE=PASS'
+    $guardianCount = Get-ACPGuardianCount $Base
+    if ($guardianCount -ne 1) { throw 'Expected exactly one ACP worker guardian; review locally without duplicating or stopping active work.' }
+    Write-Host 'GUARDIAN=PASS'
     $doctor | ConvertTo-Json -Compress -Depth 6
     Write-Host 'LOCAL_READY=PASS'
+    if ($ProviderPort -gt 0 -and $ExpectedTools -eq 65 -and @($doctor.blocked_workspaces).Count -eq 0 -and $doctor.default_adapter -eq 'forge' -and $doctor.available_adapters -contains 'forge') { Write-Host 'DAILY_LOCAL_READY=PASS' } else { Write-Host 'DAILY_LOCAL_READY=PENDING (explicit provider TCP, Forge, unblocked workspaces and 65-tool inventory required for this profile)' }
+    Write-Host 'DAILY_START_READY=PENDING_REMOTE (live chat verification required; no durable recovery certification implied)'
     Write-Host 'WSL_SANDBOX_ACCEPTANCE=NOT_TESTED_BY_LAUNCHER'
     Write-Host 'REMOTE_ACCEPTANCE=PENDING: call server_info, agent_info, list_roots, agent_list_jobs and perform a read-only fresh-session test.'
 } catch {
     Write-Host "LOCAL_READY=NO_GO: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host 'DAILY_LOCAL_READY=FAIL'
     exit 1
 } finally {
     if ($promptedRuntimeKey) { Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue }
