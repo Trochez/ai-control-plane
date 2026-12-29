@@ -9,6 +9,8 @@
 
 # AI Control Plane MCP — Installation and operations (English)
 
+**Migration gate:** `cli-autonomy/Migrate-ACP-Coordinator.ps1` rejects `-Apply`. Do not update an existing installation with it until the exact payload/profile is reviewed, idle and rollback behavior passes Windows checks, and runtime acceptance is recorded. Its static self-test is not deployment acceptance. Keep a separate backup and use [background-worker check/update/rollback guidance](BACKGROUND_WORKER_EN.md). A synchronous `run_command` timeout does not prove an external process stopped; asynchronous job status and recovery are independent.
+
 [Español](INSTALL_ES.md) · [Original project README](../README.md) · [Security model](../SECURITY.md)
 
 ## 1. Scope and prerequisites

@@ -1,5 +1,7 @@
 # Windows background-worker operation (candidate)
 
+Migration remains check-only and rejects Apply until an installation-specific payload, compatibility proof and rollback plan are reviewed and Windows acceptance passes. No runtime migration acceptance is claimed. Synchronous command timeout and asynchronous durable-job state are separate; timeout does not imply cancellation.
+
 This implementation changes ACP-owned infrastructure launch behavior, not MCP contracts, authorization, Forge/Pax versions, the job ledger or the WSL gateway. The candidate is not a certified release until Windows CI and live installation, recovery and foreground tests pass. A zero main-window handle is only a snapshot.
 
 ## Startup and recovery

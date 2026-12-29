@@ -1,5 +1,7 @@
 # ACP 2.4.8-rc1: operations and recovery (2026-12-19)
 
+Migration Apply is not certified and is blocked by the coordinator. Do not treat a source self-test or successful preflight as deployment acceptance. A synchronous `run_command` request timeout ends that request’s wait and does not report whether a spawned process stopped. An asynchronous job has its own ID and status/result lifecycle; inspect and recover it rather than starting a duplicate.
+
 **Background worker candidate:** see [Windows startup, migration, rollback and acceptance](BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
 
 

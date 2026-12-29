@@ -1,5 +1,7 @@
 # AI Control Plane — MCP bridge, durable CLI agents and normal ChatGPT
 
+Migration gate: the source-only coordinator rejects `-Apply` until the installation-specific payload, launcher profile/hash, rollback, and Windows acceptance are certified. See [migration notes](ai-control-plane-mcp/docs/MIGRATION_EN.md). A synchronous `run_command` timeout is distinct from asynchronous job lifecycle.
+
 **Background worker candidate:** see [Windows startup, migration, rollback and acceptance](ai-control-plane-mcp/docs/BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
 
 

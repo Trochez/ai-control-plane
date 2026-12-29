@@ -9,6 +9,9 @@ on:
       - 'README.es.md'
       - 'ai-control-plane-mcp/docs/OPERATIONS_EN.md'
       - 'ai-control-plane-mcp/docs/OPERATIONS_ES.md'
+      - 'ai-control-plane-mcp/acp_mcp/store.py'
+      - 'ai-control-plane-mcp/tests/test_gateway.py'
+      - 'ai-control-plane-mcp/tests/test_store_connections.py'
       - '.github/workflows/startup-powershell-checks.yml'
   push:
     paths:
@@ -69,6 +72,10 @@ jobs:
           }
           Push-Location ai-control-plane-mcp/cli-autonomy
           try {
-            python -m unittest -v test_bridge test_research_policy test_multicli test_background test_daily_start_gate
+            python -m unittest -v test_bridge test_research_policy test_multicli test_background test_daily_start_gate test_migration_coordinator
             if ($LASTEXITCODE -ne 0) { throw 'Windows background fixture/regression failed' }
           } finally { Pop-Location }
+
+      - name: Check ACP SQLite connection closure
+        working-directory: ai-control-plane-mcp
+        run: python -m unittest -v tests.test_store_connections

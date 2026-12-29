@@ -1,5 +1,7 @@
 # Current release / Versión actual — 2026-12-19
 
+Migration remains gated: the coordinator is source-check-only and has no certified Apply path. See [English](docs/MIGRATION_EN.md) / [español](docs/MIGRATION_ES.md) and the installation/operations guides.
+
 [English](docs/OPERATIONS_EN.md) | [Español](docs/OPERATIONS_ES.md)
 
 **2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.
@@ -50,7 +52,7 @@ export ACP_HTTP_BEARER_TOKEN="$(python3 -c 'import secrets; print(secrets.token_
 # http://127.0.0.1:8765/mcp
 ```
 
-No expongas directamente este puerto en Internet. Para MCP Inspector usando navegador local necesitas permitir expresamente el `Origin` de Inspector en `allowed_origins` y configurar el encabezado `Authorization: Bearer ...` en el cliente. Para servicios locales no navegador, normalmente no hay `Origin`.
+No expongas directamente este puerto en Internet. Para MCP Inspector usando navegador local necesitas permitir expresamente el `Origin` de Inspector en `allowed_origins` y configurar el encabezado `Authorization: Bearer [REDACTED] en el cliente. Para servicios locales no navegador, normalmente no hay `Origin`.
 
 ## 2. Conectar a ChatGPT Web (recomendado: Secure MCP Tunnel)
 

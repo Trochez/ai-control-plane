@@ -1,5 +1,7 @@
 # Operación del worker Windows en segundo plano (candidato)
 
+La migración sigue siendo solo de comprobación y rechaza Apply hasta revisar una carga, prueba de compatibilidad y plan de reversión específicos, y superar la aceptación en Windows. No se afirma aceptación real de migración. El timeout de comando síncrono y el estado de trabajo asíncrono durable son distintos; timeout no implica cancelación.
+
 Esta implementación modifica el lanzamiento de infraestructura propia de ACP, no los contratos MCP, autorizaciones, versiones de Forge/Pax, registro de trabajos ni gateway WSL. El candidato no es una versión certificada hasta superar CI en Windows y pruebas reales de instalación, recuperación y primer plano. Un identificador de ventana principal igual a cero solo es una instantánea.
 
 ## Inicio y recuperación

@@ -1,5 +1,7 @@
 # ACP 2.4.8-rc1: operación y recuperación (19/12/2026)
 
+Apply de migración no está certificado y el coordinador lo bloquea. No interprete una autoprueba de código fuente o una prevalidación correcta como aceptación de despliegue. El timeout de una solicitud síncrona `run_command` termina esa espera y no informa si se detuvo un proceso iniciado. Un trabajo asíncrono tiene su propio ID y ciclo de estado/resultado; inspecciónelo y recupérelo sin iniciar un duplicado.
+
 **Candidato de worker silencioso:** consulta [inicio, migración, rollback y aceptación en Windows](BACKGROUND_WORKER_ES.md). No declares paridad sin CI y pruebas reales; el OneShot incluye `-VisibleConsoles` para diagnóstico explícito.
 
 

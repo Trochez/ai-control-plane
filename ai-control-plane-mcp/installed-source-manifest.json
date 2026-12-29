@@ -112,11 +112,11 @@
     "ai-control-plane-mcp/cli-autonomy/test_background.py": "232efbe5b3a2dba02afb324eae88713ef27b286cc32fa25d6d02233d8b580d36",
     "ai-control-plane-mcp/cli-autonomy/Update-ACP-OneShot.ps1": "1ee2a35231e53f1c12d2265d40d9a6d81249bde74ffd2a4bc0a0b1f5936e9680",
     "ai-control-plane-mcp/cli-autonomy/Test-ACP-DailyStart.ps1": "86f4700fdc89dd8f29f54cdb28128155d00407bdc28f4349c7bc2a1bf19ae6d0",
-    "ai-control-plane-mcp/docs/OPERATIONS_EN.md": "42d3c96fbc144f4eb0f7f4da6be659af987f17d6b08d8ce28e329b0975b14512",
-    "ai-control-plane-mcp/docs/OPERATIONS_ES.md": "c18f2fd511763946abb867499b396ed7e5c6199eb3555710b0c27fa5b3281813",
+    "ai-control-plane-mcp/docs/OPERATIONS_EN.md": "c69dce8d028982fb02643051788c6ddaebed25ed98bfe5e79bd62c50071178a4",
+    "ai-control-plane-mcp/docs/OPERATIONS_ES.md": "d9f5c491bec68fa30a7739f1db553916e3b93f1997b93278c3c9ad24570855cf",
     "ai-control-plane-mcp/cli-autonomy/test_daily_start_gate.py": "e2a2a4f7ed641881abdf886fe58e303c042a59f3838c00b64ea40787243e89e3",
     "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "cd10743167a8d64495b5be34a374933ad9dc0b32ec2ee330036041ae05194e58"
   },
-  "notes": "Background worker and daily startup candidate; manifest hashes describe repository bytes, not live parity. Local readiness does not establish remote or durable acceptance. Historical scripts preserved; protocol versions unchanged pending acceptance.",
+  "notes": "Background worker and daily startup candidate; source manifest retains existing installation scope. Migration coordinator is diagnostic only; Apply remains blocked pending runtime acceptance. Manifest hashes describe repository bytes, not live parity.",
   "distribution": "0.0.1-beta.1"
 }

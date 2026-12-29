@@ -9,6 +9,8 @@
 
 # AI Control Plane MCP — Instalación y operación (español)
 
+**Bloqueo de migración:** `cli-autonomy/Migrate-ACP-Coordinator.ps1` rechaza `-Apply`. No actualice una instalación existente con esta herramienta hasta revisar la carga/perfil exactos, pasar las comprobaciones de inactividad y reversión en Windows y registrar la aceptación real. Su autoprueba estática no es aceptación de despliegue. Mantenga una copia separada y siga la [guía de comprobación/actualización/reversión](BACKGROUND_WORKER_ES.md). Un timeout síncrono de `run_command` no demuestra que se detuvo un proceso externo; el estado y recuperación de trabajos asíncronos son independientes.
+
 [English](INSTALL_EN.md) · [README original](../README.md) · [Modelo de seguridad](../SECURITY.md)
 
 ## 1. Alcance y requisitos

@@ -1,5 +1,7 @@
 # AI Control Plane — MCP Bridge, agentes CLI durables y ChatGPT normal
 
+Bloqueo de migración: el coordinador de código fuente rechaza `-Apply` hasta certificar la carga específica, el perfil/hash del lanzador, la reversión y la aceptación en Windows. Consulta las [notas de migración](ai-control-plane-mcp/docs/MIGRATION_ES.md). El timeout síncrono de `run_command` es distinto del ciclo de vida de trabajos asíncronos.
+
 **Candidato de worker silencioso:** consulta [inicio, migración, rollback y aceptación en Windows](ai-control-plane-mcp/docs/BACKGROUND_WORKER_ES.md). No declares paridad sin CI y pruebas reales; el OneShot incluye `-VisibleConsoles` para diagnóstico explícito.
 
 

@@ -1,5 +1,7 @@
 # Current release / Versión actual — 2026-12-19
 
+Migration status: `Migrate-ACP-Coordinator.ps1` is source-check-only and rejects `-Apply`. See `../docs/MIGRATION_EN.md` and `../docs/MIGRATION_ES.md`.
+
 [English](../docs/OPERATIONS_EN.md) | [Español](../docs/OPERATIONS_ES.md)
 
 **2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.
@@ -15,6 +17,8 @@ The feature branch implements local-only persistent, bounded (1–720 h), revoca
 **Actualización:** run `Update-ACP-Research.ps1` from this directory on an installed Windows bridge, with the worker stopped; it runs `test_bridge`, `test_research_policy` and compilation before updating, saves backup, retains config, credentials, provider and tunnel settings, and does not restart any service automatically. Activate/revoke a workspace with the interactive local `bridge.py --config ... grant-research --workspace alias --operations read write --hours 24` / `revoke-research --workspace alias` commands. Never put grant activation behind an MCP tool. After restart perform full live acceptance; unit tests are not evidence of end-to-end operation.
 
 **Acceptance blockers:** real restricted Python execution, real restricted Binance download, policy isolation against same-user Pax, local Windows restart persistence and live MCP/Pax Bot_trading acceptance all remain unverified/unimplemented. Do not claim zero manual approvals for legacy commands.
+
+**Migration status:** `Migrate-ACP-Coordinator.ps1` only performs source/static preflight and refuses `-Apply`. No installation-specific payload or live runtime migration is certified. See `../docs/MIGRATION_EN.md` and `../docs/MIGRATION_ES.md`.
 
 
 Candidate extension of the original ACP MCP. The MCP client and the CLI executor are independent. Any stdio MCP client may connect; the worker uses local command templates, not a hardcoded model or provider. The original 24 tools and all their approval checks are forwarded unchanged. Six additional tools use a separate, explicitly enabled local workspace policy: agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued. A one-time local activation is required. No remote call can change the policy or auto-approve a legacy command.
