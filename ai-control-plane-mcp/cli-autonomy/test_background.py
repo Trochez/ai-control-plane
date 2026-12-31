@@ -70,6 +70,7 @@ class BackgroundProcessTests(unittest.TestCase):
                 self.assertTrue((root / "runs.txt").exists())
                 second = subprocess.run(argv, cwd=root, creationflags=console_flags(), timeout=5)
                 self.assertEqual(second.returncode, 0)
+                deadline = time.monotonic() + 10
                 while time.monotonic() < deadline:
                     events = (state / "worker-supervisor.jsonl").read_text().splitlines()
                     if sum('"event": "WORKER_EXITED"' in line for line in events) >= 2:
