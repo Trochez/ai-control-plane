@@ -108,6 +108,7 @@
     "ai-control-plane-mcp/cli-autonomy/Watch-ACP-Worker.ps1": "85c9d7f5af4a0d372ca4bec8e4e5c6ebfa282dd8a9b146873bf9a4683a4ad2ef",
     "ai-control-plane-mcp/cli-autonomy/Launch-ACP-Background.vbs": "72c4505423f8813b3216e162ed208ba1c52f8d3be977266070ddb8e19e554ffc",
     "ai-control-plane-mcp/cli-autonomy/Start-ACP-TunnelBackground.ps1": "f72775860af3632605f7a05d5c6a69aef549fe12f68dec79dd5d20515855da5a",
+    "ai-control-plane-mcp/cli-autonomy/ACP-TunnelProfile.ps1": "f4c4d5b8b04010b7e1530f36a658137940713d972088b9c96fc0f13336f25f8f",
     "ai-control-plane-mcp/cli-autonomy/ACP-WorkerTask.ps1": "f741ee167b27f7c0745d8a3987ed0c4c3ee8a1f93032eab30d7dec627df8a167",
     "ai-control-plane-mcp/cli-autonomy/test_background.py": "20e66dca5bb4dbb3455bd5c5a0092b0ba9f1ec376012f503c7cebb9341f99d6a",
     "ai-control-plane-mcp/cli-autonomy/Update-ACP-OneShot.ps1": "1ee2a35231e53f1c12d2265d40d9a6d81249bde74ffd2a4bc0a0b1f5936e9680",

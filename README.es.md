@@ -7,9 +7,9 @@ Bloqueo de migración: el coordinador de código fuente rechaza `-Apply` hasta c
 
 **Distribución: v0.0.1-beta.1** — [Perfiles beta y OneShot](ai-control-plane-mcp/docs/BETA_ES.md).
 
-El primer inicio ACP en Windows requiere seleccionar explícitamente el perfil de túnel. Los lanzadores ocultos usan esa selección verificada por usuario y fallan cerrados si falta o está corrupta. `ProviderPort` es opcional; la disponibilidad local no demuestra conectividad remota.
+El primer inicio de ACP en Windows requiere seleccionar explícitamente un perfil de túnel. Los lanzadores en segundo plano usan esa selección validada por usuario y fallan de forma segura si falta o está corrupta. `ProviderPort` es opcional; que el servicio local esté disponible no demuestra conectividad remota. Si la instalación existente tiene un parche local que establece un perfil predeterminado, sigue la migración revisada en [Operación](ai-control-plane-mcp/docs/OPERATIONS_ES.md); no sobrescribas los archivos parcheados ni reinicies el runtime antes de recibir aprobación.
 
-[Current release / operations](ai-control-plane-mcp/docs/OPERATIONS_ES.md)
+[Versión actual y operación](ai-control-plane-mcp/docs/OPERATIONS_ES.md)
 
 [English](README.md) · [Guía Windows cualificada](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/docs/WINDOWS_GO_ES.md) · [Evidencia GO-CORE](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/GO-CORE-ACCEPTANCE.md) · [Protocolo ChatGPT normal](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/NORMAL-CHAT-BATCH-V25.md) · [README histórico detallado](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/README.es.md)
 
