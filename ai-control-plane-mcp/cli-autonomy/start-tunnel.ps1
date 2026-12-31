@@ -1,6 +1,11 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile)
+param([ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'ACP-TunnelProfile.ps1')
+$Base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+$selected=Get-ACPTunnelProfilePath $Base $env:APPDATA
+if ($TunnelProfile -and $TunnelProfile -cne $selected.Profile) { throw 'Tunnel profile argument differs from ACP persistent selection; refusing startup.' }
+$TunnelProfile=$selected.Profile
 $Base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $pin=Join-Path $Base 'worker-python.path'
 $Py=if(Test-Path -LiteralPath $pin){(Get-Content -LiteralPath $pin -Raw).Trim()}else{(Get-Command python.exe).Source}

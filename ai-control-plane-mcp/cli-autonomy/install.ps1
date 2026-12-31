@@ -10,6 +10,7 @@ param(
  [switch]$EnableRecoverableBatches,
  [string[]]$ChatUrls=@(),
  [switch]$EnableAutonomousAgents,
+ [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile,
  [switch]$EnableWorkerAutostart,
  [switch]$ElevatedWorkerAutostart
 )
@@ -74,6 +75,12 @@ Push-Location $PSScriptRoot
 try{& $Py -m unittest -v test_bridge test_research_policy test_multicli; if($LASTEXITCODE -ne 0){throw 'Tests failed'}}finally{Pop-Location}
 New-Item -ItemType Directory -Force -Path $Base | Out-Null
 foreach($f in (Get-ChildItem -LiteralPath $PSScriptRoot -File | Where-Object {$_.Extension -in '.py','.ps1','.html','.md','.vbs' -and $_.Name -notlike 'install.ps1'})){Copy-Item -LiteralPath $f.FullName -Destination $Base -Force}
+if ($TunnelProfile) {
+ $selectedTunnelProfile=Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($TunnelProfile + '.yaml')
+ if (!(Test-Path -LiteralPath $selectedTunnelProfile -PathType Leaf)) { Remove-Item -LiteralPath $Cfg -Force; throw 'Explicit tunnel profile was not found; no profile was created or modified.' }
+ . (Join-Path $Base 'ACP-TunnelProfile.ps1')
+ $null=Save-ACPTunnelProfileState $Base $TunnelProfile $selectedTunnelProfile
+} else { Remove-Item -LiteralPath $Cfg -Force; throw 'Installation requires an explicit -TunnelProfile selection; no profile default is inferred.' }
 $Py | Set-Content -LiteralPath (Join-Path $Base 'worker-python.path') -Encoding UTF8
 $Roots=@{};$Roots[$Alias]=$Root
 $Config=@{enabled=$true;workers=$Workers;timeout_seconds=$TimeoutSeconds;state_dir=(Join-Path $Base 'state');workspaces=$Roots;adapters=$Adapters;default_adapter=$DefaultAdapter;legacy_argv=@($Wsl,'-d','Ubuntu','-u','acpmcp','--exec','/opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp','serve','stdio')}

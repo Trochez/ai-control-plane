@@ -7,7 +7,9 @@ Bloqueo de migración: el coordinador de código fuente rechaza `-Apply` hasta c
 
 **Distribución: v0.0.1-beta.1** — [Perfiles beta y OneShot](ai-control-plane-mcp/docs/BETA_ES.md).
 
-[Versión actual / operación](ai-control-plane-mcp/docs/OPERATIONS_ES.md)
+El primer inicio ACP en Windows requiere seleccionar explícitamente el perfil de túnel. Los lanzadores ocultos usan esa selección verificada por usuario y fallan cerrados si falta o está corrupta. `ProviderPort` es opcional; la disponibilidad local no demuestra conectividad remota.
+
+[Current release / operations](ai-control-plane-mcp/docs/OPERATIONS_ES.md)
 
 [English](README.md) · [Guía Windows cualificada](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/docs/WINDOWS_GO_ES.md) · [Evidencia GO-CORE](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/GO-CORE-ACCEPTANCE.md) · [Protocolo ChatGPT normal](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/NORMAL-CHAT-BATCH-V25.md) · [README histórico detallado](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/README.es.md)
 

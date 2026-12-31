@@ -24,8 +24,10 @@ $Beta = "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-Beta-OneShot.ps1"
 & $Beta -Profile Standard -Action Check
 & $Beta -Profile ElevatedTrusted -Action Check -Roots ai_control_plane,p3r_research
 # PowerShell administrador local, cuando necesites arrancar:
-& $Beta -Profile ElevatedTrusted -Action Start -Roots ai_control_plane,p3r_research
+& $Beta -Profile ElevatedTrusted -Action Start -Roots ai_control_plane,p3r_research -TunnelProfile 'selected-profile'
 ```
+
+En el primer inicio selecciona explícitamente un perfil verificado (o usa OneShot interactivo). Queda como selección ACP persistente; el inicio oculto no recurre a otro perfil instalado. Estado ausente/corrupto y desacuerdo se rechazan de forma cerrada. La disponibilidad local no equivale a conectividad MCP remota. `ProviderPort` puede omitirse cuando no hay puerto local de proveedor configurado. No se cambia ni duplica un túnel activo.
 Si falta o caducó una autorización, el script se detiene. Para aceptar local e interactivamente raíces de confianza específicas:
 ```powershell
 & $Beta -Profile Trusted -Action Enroll -Roots ai_control_plane -Minutes 480

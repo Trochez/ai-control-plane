@@ -9,7 +9,7 @@ param(
  [ValidateSet(0,39,41,42,44,45,46,47,48,49,50,52,54,55,56,57,60,61,62,63,64,65)][int]$ExpectedTools=65,
  [string]$Distro='Ubuntu',
  [switch]$VerifyWslRoot,
- [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile,
+ [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile,
  [switch]$NonInteractive,
  [switch]$VisibleConsoles,
  [switch]$DailyStart,
@@ -22,6 +22,13 @@ $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 $principal=New-Object Security.Principal.WindowsPrincipal($identity)
 $isAdmin=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
+if($Action -eq 'Start' -and -not $TunnelProfile){
+ $statePath=Join-Path $base 'tunnel-profile.json'
+ if(!(Test-Path -LiteralPath $statePath -PathType Leaf)){throw 'Select the tunnel profile explicitly with -TunnelProfile before starting ACP.'}
+ try{$selected=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json -ErrorAction Stop}catch{throw 'ACP tunnel profile state is corrupt; select -TunnelProfile explicitly to repair it.'}
+ if($selected.profile -notmatch '^[A-Za-z0-9_-]{1,80}$'){throw 'ACP tunnel profile state is invalid; select -TunnelProfile explicitly to repair it.'}
+ $TunnelProfile=$selected.profile
+}
 if($DailyStart -and $Action -notin @('Check','Start')){throw 'DailyStart is valid with Check or Start only.'}
 if($DailyStart -and $Action -eq 'Check'){
  $gate=Join-Path $base 'Test-ACP-DailyStart.ps1'

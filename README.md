@@ -7,6 +7,8 @@ Migration gate: the source-only coordinator rejects `-Apply` until the installat
 
 **Distribution: v0.0.1-beta.1** — [Beta profiles and OneShot](ai-control-plane-mcp/docs/BETA_EN.md).
 
+Windows ACP first startup requires explicit tunnel-profile selection. Hidden launchers use the verified per-user selection and fail closed if it is missing/corrupt. `ProviderPort` is optional; local readiness does not prove remote connectivity.
+
 [Current release / operations](ai-control-plane-mcp/docs/OPERATIONS_EN.md)
 
 [Español](README.es.md) · [Qualified Windows guide](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/ai-control-plane-mcp/docs/WINDOWS_GO_EN.md) · [GO-CORE evidence](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/GO-CORE-ACCEPTANCE.md) · [Normal-chat protocol](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/NORMAL-CHAT-BATCH-V25.md) · [Detailed historical README](https://github.com/Trochez/ai-control-plane/blob/feat/acp-recovery-audit/README.md)
@@ -176,7 +178,11 @@ For the existing verified 65-tool elevated installation, run this from **local i
 & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile' -ProviderPort 20128
 ```
 
-Prefer ordinary OS privileges when feasible. The standard command below lets the launcher validate a recognized discovered count. Use `-ExpectedTools` only for your known configuration; a newly installed core may have 49, not 65. The launcher does not set up Windows automatic login or closed-chat wakeup. Recoverable active-view delivery resumes when the original component is restored.
+The first Windows ACP startup must supply a real tunnel profile explicitly with `-TunnelProfile NAME` (or use the interactive OneShot prompt); no profile is inferred from installed YAML files. The validated per-user selection is persisted atomically and used by hidden/background launchers; absent, corrupt, missing-file or mismatched state fails closed. No existing or unrelated task/profile is automatically changed. `ProviderPort` is optional unless the local provider endpoint is configured; local readiness does not prove remote MCP session connectivity.
+
+La primera ejecución ACP en Windows debe indicar un perfil real explícitamente con `-TunnelProfile NOMBRE` (o usar la pregunta interactiva OneShot); no se infiere de YAML instalados. La selección validada por usuario se persiste atómicamente y la usan los lanzadores ocultos/de fondo; estado ausente, corrupto, sin archivo o discordante falla cerradamente. No se cambia automáticamente ninguna tarea/perfil existente o ajeno. `ProviderPort` es opcional salvo que se configure endpoint local; la disponibilidad local no prueba sesión MCP remota.
+
+Prefiere privilegios normales de SO cuando sea posible. The standard command below lets the launcher validate a recognized discovered count. Use `-ExpectedTools` only for your known configuration; a newly installed core may have 49, not 65. The launcher does not set up Windows automatic login or closed-chat wakeup. Recoverable active-view delivery resumes when the original component is restored.
 
 ```powershell
 # Standard privileges / privilegios normales; use actual discovery count.

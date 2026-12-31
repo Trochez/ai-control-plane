@@ -12,7 +12,7 @@ param(
     [string]$ForgePath = '',
     [switch]$RequireResearchGrant,
     [switch]$Elevated,
-    [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile,
+    [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile,
     [switch]$NonInteractive,
     [switch]$VisibleConsoles
 )
@@ -53,7 +53,7 @@ function Start-Console([string]$File, [string[]]$ExtraArgs=@()) {
 }
 function Start-ACPBackground([ValidateSet('worker','tunnel')][string]$Mode) {
     $arguments = '//B //Nologo "' + $Background + '" ' + $Mode
-    if ($Mode -eq 'tunnel') { $arguments += ' ' + $TunnelProfile }
+    if ($TunnelProfile) { $arguments += ' ' + $TunnelProfile }
     Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\wscript.exe') -ArgumentList $arguments -WorkingDirectory $Base
 }
 function Get-Tunnels {
@@ -69,6 +69,19 @@ try {
     if (!(Test-Path -LiteralPath $pin -PathType Leaf)) { throw 'Worker Python pin missing; use the reviewed updater.' }
     if (!(Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'Configured worker Python executable is missing.' }
     $null = Get-Command tunnel-client.exe -ErrorAction Stop
+    if (-not $TunnelProfile) {
+        if ($NonInteractive -or [Console]::IsInputRedirected -or -not [Environment]::UserInteractive) {
+            if (Test-Path -LiteralPath $TunnelProfileState -PathType Leaf) {
+                . $TunnelProfileHelper
+                $storedProfile = Get-ACPTunnelProfilePath $Base $env:APPDATA
+                $TunnelProfile = $storedProfile.Profile
+            } else { throw 'Tunnel profile is not selected. Set one explicitly with -TunnelProfile in an interactive operator session.' }
+        } else { $TunnelProfile = Read-Host 'ACP tunnel profile name (explicit selection required)' }
+        if ($TunnelProfile -notmatch '^[A-Za-z0-9_-]{1,80}$') { throw 'Invalid tunnel profile name.' }
+    }
+
+    $candidateProfilePath = $Profile
+    if (!(Test-Path -LiteralPath $candidateProfilePath -PathType Leaf)) { throw 'Selected tunnel profile YAML is missing; no existing profile is changed.' }
     $identity = Get-ACPTunnelIdentity $TunnelProfile
     if ($identity.Count -gt 0 -and !$identity.Match) { throw 'Existing tunnel profile or identity differs; do not restart it automatically. Explicitly select the actual profile or review locally.' }
     # Register new executables only when the worker and gateway are stopped.
@@ -142,6 +155,8 @@ try {
     if (-not $config.workspaces.PSObject.Properties[$Workspace]) { throw "Workspace not registered: $Workspace" }
     . $TunnelProfileHelper
     $null = Save-ACPTunnelProfileState $Base $TunnelProfile $Profile
+    $savedProfile = Get-ACPTunnelProfilePath $Base $env:APPDATA
+    if ($savedProfile.Profile -cne $TunnelProfile) { throw 'Persisted tunnel profile did not match the selected profile.' }
     Write-Host "TUNNEL_PROFILE_SAVED=$TunnelProfileState"
     if ($TempDir) {
         New-Item -ItemType Directory -Path $TempDir -Force | Out-Null

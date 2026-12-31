@@ -19,13 +19,20 @@ class DailyStartGateTests(unittest.TestCase):
         self.assertIn('$TunnelProfileHelper = Join-Path $Base \'ACP-TunnelProfile.ps1\'', start)
         helper = (ROOT / "ACP-TunnelProfile.ps1").read_text(encoding="utf-8")
         self.assertIn('Save-ACPTunnelProfileState', start)
-        self.assertIn('Move-Item -LiteralPath $temporary -Destination $statePath -Force', helper)
+        self.assertIn('[IO.File]::Replace($temporary,$statePath,$backup)', helper)
+        self.assertIn('Get-ACPTunnelProfilePath', helper)
         self.assertIn('[ValidatePattern', start)
         self.assertIn('$Profile = Join-Path', start)
         self.assertNotIn('TunnelProfileState', check)
         self.assertIn("$launcher @launch", beta)
         self.assertIn("TunnelProfile=$TunnelProfile", beta)
+        self.assertIn("Installation requires an explicit -TunnelProfile selection", (ROOT / "install.ps1").read_text(encoding="utf-8"))
         self.assertIn('Get-ACPTunnelIdentity', start)
+        self.assertIn("$selected=Get-ACPTunnelProfilePath $Base $env:APPDATA", (ROOT / "start-tunnel.ps1").read_text(encoding="utf-8"))
+        self.assertIn("-WindowStyle Hidden", (ROOT / "Start-ACP-TunnelBackground.ps1").read_text(encoding="utf-8"))
+        self.assertNotIn("--profile pax-nvidia", (ROOT / "start-tunnel.ps1").read_text(encoding="utf-8"))
+        self.assertIn("if($selected.profile -notmatch", beta)
+        self.assertIn("if ($TunnelProfile) { $arguments +=", start)
         self.assertIn("DAILY_LOCAL_READY=PASS", start)
         with tempfile.TemporaryDirectory(prefix="ACP profile state ") as tmp:
             root = Path(tmp)
@@ -33,15 +40,20 @@ class DailyStartGateTests(unittest.TestCase):
             script = root / "persist.ps1"
             script.write_text(
                 "$ErrorActionPreference='Stop'\n"
-                ". (Join-Path $PSScriptRoot 'ACP-TunnelProfile.ps1')\n"
                 "$Base=$env:ACP_PROFILE_TEST_BASE\n"
-                "$Profile=Join-Path $Base 'verified-profile.yaml'\n"
+                "$env:APPDATA=$Base\n"
+                ". (Join-Path $PSScriptRoot 'ACP-TunnelProfile.ps1')\n"
+                "$env:APPDATA=$Base\n"
+                "$Profile=Join-Path (Join-Path $Base 'tunnel-client') 'verified-profile.yaml'\n"
+                "New-Item -ItemType Directory -Force (Split-Path $Profile) | Out-Null\n"
                 "Set-Content -LiteralPath $Profile -Value 'fixture'\n"
                 "$statePath=Save-ACPTunnelProfileState $Base 'verified-profile' $Profile\n"
+                "$selected=Get-ACPTunnelProfilePath $Base $Base;if($selected.Profile -cne 'verified-profile'){throw 'wrong initial selection'}\n"
                 "$saved=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json;if($saved.profile -cne 'verified-profile' -or $saved.profile_path -cne $Profile){throw 'persisted state mismatch'}\n"
                 "Set-Content -LiteralPath $Profile -Value 'updated fixture'\n"
-                "$Profile2=Join-Path $Base 'second-profile.yaml';Set-Content -LiteralPath $Profile2 -Value 'fixture'\n"
+                "$Profile2=Join-Path (Join-Path $Base 'tunnel-client') 'second-profile.yaml';Set-Content -LiteralPath $Profile2 -Value 'fixture'\n"
                 "$statePath=Save-ACPTunnelProfileState $Base 'second-profile' $Profile2;$saved=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json;if($saved.profile -cne 'second-profile'){throw 'profile update was not durable'}\n"
+                "$selected=Get-ACPTunnelProfilePath $Base $Base;if($selected.Profile -cne 'second-profile'){throw 'reboot simulation did not load latest profile'}\n"
                 "try {$null=Save-ACPTunnelProfileState $Base '../unsafe' $Profile;throw 'unsafe profile accepted'} catch {if($_.Exception.Message -eq 'unsafe profile accepted'){throw}}\n"
                 "Get-ChildItem -LiteralPath $Base -Filter 'tunnel-profile.json.*.tmp'|ForEach-Object {throw 'temporary file was left behind'}\n"
                 "Write-Output 'PROFILE_PERSISTENCE_FIXTURE=PASS'\n",

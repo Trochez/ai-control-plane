@@ -31,14 +31,15 @@ ElseIf mode = "kick" And WScript.Arguments.Count = 1 Then
     If task.State = 4 Or task.State = 2 Then WScript.Quit 0
     Set instance = task.Run(Empty)
     code = 0
-ElseIf mode = "tunnel" And WScript.Arguments.Count = 2 Then
-    profile = WScript.Arguments.Item(1)
+ElseIf mode = "tunnel" And WScript.Arguments.Count <= 2 Then
+    profile = ""
+    If WScript.Arguments.Count = 2 Then profile = WScript.Arguments.Item(1)
     Set re = New RegExp
     re.Pattern = "^[A-Za-z0-9_-]{1,80}$"
-    If Not re.Test(profile) Then WScript.Quit 64
+    If profile <> "" And Not re.Test(profile) Then WScript.Quit 64
     pwsh = shell.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\WindowsPowerShell\v1.0\powershell.exe"
     script = base & "\Start-ACP-TunnelBackground.ps1"
-    code = shell.Run(Quote(pwsh) & " -NoProfile -NonInteractive -File " & Quote(script) & " -TunnelProfile " & profile, 0, True)
+    code = shell.Run(Quote(pwsh) & " -NoProfile -NonInteractive -WindowStyle Hidden -File " & Quote(script) & IIf(profile = "", "", " -TunnelProfile " & profile), 0, True)
 Else
     WScript.Quit 64
 End If

@@ -23,6 +23,8 @@ In a local interactive Administrator PowerShell, when trusted elevated execution
 ```powershell
 & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile' -ProviderPort 20128
 ```
+The first startup must explicitly select a real profile; the verified selection is saved atomically in `tunnel-profile.json` and read by all hidden ACP launchers. Missing/corrupt/mismatched state fails closed instead of falling back to another installed profile. `ProviderPort` is optional; `DAILY_LOCAL_READY=PASS` does not certify a remote session or required destination. This migration does not stop/restart runtime or change existing tasks.
+
 Prefer ordinary privileges otherwise; omit -Elevated. ExpectedTools 0 allows recognized alternate counts. Never duplicate workers/tunnels. Local readiness is not proof of remote handshake. Verify server_info, agent_info, list_roots and a read-only fresh-session probe.
  
 
