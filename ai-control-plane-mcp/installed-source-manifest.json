@@ -112,8 +112,8 @@
     "ai-control-plane-mcp/cli-autonomy/test_background.py": "20e66dca5bb4dbb3455bd5c5a0092b0ba9f1ec376012f503c7cebb9341f99d6a",
     "ai-control-plane-mcp/cli-autonomy/Update-ACP-OneShot.ps1": "1ee2a35231e53f1c12d2265d40d9a6d81249bde74ffd2a4bc0a0b1f5936e9680",
     "ai-control-plane-mcp/cli-autonomy/Test-ACP-DailyStart.ps1": "b4383ba9b3b72dff189535cc6cb10e54ba3e6d55e8513880415c6ba34682421c",
-    "ai-control-plane-mcp/docs/OPERATIONS_EN.md": "0a90ef5a4c0f46c7d54d196b3a07e204c06359daf6e74dc9a3c17dcd7aa4963c",
-    "ai-control-plane-mcp/docs/OPERATIONS_ES.md": "c86603549afaec4295257bd3c51cd102760d18b56128de8a3647da92dd08927e",
+    "ai-control-plane-mcp/docs/OPERATIONS_EN.md": "e094497e84e94d8d18d83db0fec3b559451606ee891a28ae4eb23f8eddc4c43c",
+    "ai-control-plane-mcp/docs/OPERATIONS_ES.md": "bc5baba64f5538c470a1c0f6d6093fe9da33be31c70beedb85ff3c9d82ab6a18",
     "ai-control-plane-mcp/cli-autonomy/test_daily_start_gate.py": "52e0e4df05224375888fed7baf4fa9b8686e1154014afeb6c17e9d0b6b5a616d",
     "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "cd10743167a8d64495b5be34a374933ad9dc0b32ec2ee330036041ae05194e58"
   },
