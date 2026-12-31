@@ -20,6 +20,8 @@ $ErrorActionPreference = 'Stop'
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Bridge = Join-Path $Base 'bridge.py'
 $Cfg = Join-Path $Base 'config.json'
+$TunnelProfileState = Join-Path $Base 'tunnel-profile.json'
+$TunnelProfileHelper = Join-Path $Base 'ACP-TunnelProfile.ps1'
 $Profile = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($TunnelProfile + '.yaml')
 $Worker = Join-Path $Base 'Watch-ACP-Worker.ps1'
 $Background = Join-Path $Base 'Launch-ACP-Background.vbs'
@@ -59,7 +61,7 @@ function Get-Tunnels {
 }
 $promptedRuntimeKey = $false
 try {
-    foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe,$Background,$TunnelBackground)) {
+    foreach ($f in @($Bridge,$Cfg,$Worker,$Tunnel,$Probe,$Background,$TunnelBackground,$TunnelProfileHelper)) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing: $f" }
     }
     $pin = Join-Path $Base 'worker-python.path'
@@ -138,6 +140,9 @@ try {
         }
     }
     if (-not $config.workspaces.PSObject.Properties[$Workspace]) { throw "Workspace not registered: $Workspace" }
+    . $TunnelProfileHelper
+    $null = Save-ACPTunnelProfileState $Base $TunnelProfile $Profile
+    Write-Host "TUNNEL_PROFILE_SAVED=$TunnelProfileState"
     if ($TempDir) {
         New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
         $env:TEMP=$TempDir; $env:TMP=$TempDir

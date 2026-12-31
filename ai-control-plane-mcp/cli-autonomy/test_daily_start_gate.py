@@ -14,9 +14,41 @@ class DailyStartGateTests(unittest.TestCase):
         beta = (ROOT / "Start-ACP-Beta-OneShot.ps1").read_text(encoding="utf-8")
         start = (ROOT / "Start-ACP-OneShot.ps1").read_text(encoding="utf-8")
         check = (ROOT / "Test-ACP-DailyStart.ps1").read_text(encoding="utf-8")
-        self.assertIn("ProviderPort=$ProviderPort", beta)
-        self.assertIn("Get-ACPTunnelIdentity", start)
+        self.assertIn("$TunnelProfileState = Join-Path $Base 'tunnel-profile.json'", start)
+        self.assertIn('TUNNEL_PROFILE_SAVED=', start)
+        self.assertIn('$TunnelProfileHelper = Join-Path $Base \'ACP-TunnelProfile.ps1\'', start)
+        helper = (ROOT / "ACP-TunnelProfile.ps1").read_text(encoding="utf-8")
+        self.assertIn('Save-ACPTunnelProfileState', start)
+        self.assertIn('Move-Item -LiteralPath $temporary -Destination $statePath -Force', helper)
+        self.assertIn('[ValidatePattern', start)
+        self.assertIn('$Profile = Join-Path', start)
+        self.assertNotIn('TunnelProfileState', check)
+        self.assertIn("$launcher @launch", beta)
+        self.assertIn("TunnelProfile=$TunnelProfile", beta)
+        self.assertIn('Get-ACPTunnelIdentity', start)
         self.assertIn("DAILY_LOCAL_READY=PASS", start)
+        with tempfile.TemporaryDirectory(prefix="ACP profile state ") as tmp:
+            root = Path(tmp)
+            shutil.copyfile(ROOT / "ACP-TunnelProfile.ps1", root / "ACP-TunnelProfile.ps1")
+            script = root / "persist.ps1"
+            script.write_text(
+                "$ErrorActionPreference='Stop'\n"
+                ". (Join-Path $PSScriptRoot 'ACP-TunnelProfile.ps1')\n"
+                "$Base=$env:ACP_PROFILE_TEST_BASE\n"
+                "$Profile=Join-Path $Base 'verified-profile.yaml'\n"
+                "Set-Content -LiteralPath $Profile -Value 'fixture'\n"
+                "$statePath=Save-ACPTunnelProfileState $Base 'verified-profile' $Profile\n"
+                "$saved=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json;if($saved.profile -cne 'verified-profile' -or $saved.profile_path -cne $Profile){throw 'persisted state mismatch'}\n"
+                "Set-Content -LiteralPath $Profile -Value 'updated fixture'\n"
+                "$Profile2=Join-Path $Base 'second-profile.yaml';Set-Content -LiteralPath $Profile2 -Value 'fixture'\n"
+                "$statePath=Save-ACPTunnelProfileState $Base 'second-profile' $Profile2;$saved=Get-Content -LiteralPath $statePath -Raw|ConvertFrom-Json;if($saved.profile -cne 'second-profile'){throw 'profile update was not durable'}\n"
+                "try {$null=Save-ACPTunnelProfileState $Base '../unsafe' $Profile;throw 'unsafe profile accepted'} catch {if($_.Exception.Message -eq 'unsafe profile accepted'){throw}}\n"
+                "Get-ChildItem -LiteralPath $Base -Filter 'tunnel-profile.json.*.tmp'|ForEach-Object {throw 'temporary file was left behind'}\n"
+                "Write-Output 'PROFILE_PERSISTENCE_FIXTURE=PASS'\n",
+                encoding="utf-8")
+            env = dict(os.environ, ACP_PROFILE_TEST_BASE=str(root))
+            result = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(script)], env=env, text=True)
+            self.assertIn("PROFILE_PERSISTENCE_FIXTURE=PASS", result)
         self.assertIn("DAILY_START_READY=PENDING_REMOTE", check)
         self.assertNotIn("provider_probe.command", check)
         self.assertNotIn("2>&1", check)
