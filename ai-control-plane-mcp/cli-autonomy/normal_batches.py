@@ -139,6 +139,8 @@ class Normal:
         if s["state"]!="COMPLETE" or s["event_id"]!=event_id or s["result_digest"]!=result_digest:raise ValueError("Completion identity mismatch")
         with transaction(self.l.path) as d:
             d.execute("UPDATE normal_origin SET ack=COALESCE(ack,?) WHERE batch=?",(time.time(),batch_id))
+            if d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='normal_ui_recoverable'").fetchone():
+                d.execute("UPDATE normal_ui_recoverable SET revoked_at=COALESCE(revoked_at,?) WHERE batch=?",(time.time(),batch_id))
         return {"batch_id":batch_id,"review_acknowledged":True}
     def tick(self):
         """Reconcile durable intents and completion without an active chat call."""

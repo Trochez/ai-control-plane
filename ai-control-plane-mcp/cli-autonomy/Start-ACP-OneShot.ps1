@@ -21,6 +21,7 @@ $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Bridge = Join-Path $Base 'bridge.py'
 $Cfg = Join-Path $Base 'config.json'
 $Profile = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($TunnelProfile + '.yaml')
+
 $Worker = Join-Path $Base 'Watch-ACP-Worker.ps1'
 $Background = Join-Path $Base 'Launch-ACP-Background.vbs'
 $TunnelBackground = Join-Path $Base 'Start-ACP-TunnelBackground.ps1'

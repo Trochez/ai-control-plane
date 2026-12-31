@@ -2,7 +2,7 @@
 
 Apply de migración no está certificado y el coordinador lo bloquea. No interprete una autoprueba de código fuente o una prevalidación correcta como aceptación de despliegue. El timeout de una solicitud síncrona `run_command` termina esa espera y no informa si se detuvo un proceso iniciado. Un trabajo asíncrono tiene su propio ID y ciclo de estado/resultado; inspecciónelo y recupérelo sin iniciar un duplicado.
 
-**Candidato de worker silencioso:** consulta [inicio, migración, rollback y aceptación en Windows](BACKGROUND_WORKER_ES.md). No declares paridad sin CI y pruebas reales; el OneShot incluye `-VisibleConsoles` para diagnóstico explícito.
+**Candidato de worker silencioso:** consulta [inicio, migración, rollback y aceptación en Windows](BACKGROUND_WORKER_ES.md). No declares paridad sin CI y pruebas reales; el OneShot incluye `-VisibleConsoles` para diagnóstico explícito. El diagnóstico de timeout indica límite exacto y ejecutable; el launcher oculto de túnel se desacopla y conserva el perfil seleccionado en su argumento.
 
 
 [Perfiles operativos beta](BETA_ES.md)
@@ -77,6 +77,7 @@ Ejecuta Update-ACP-OneShot.ps1 sin -Apply para comprobar hashes; drena trabajos,
 
 ## Lotes
 Preflight, despacho único con clave de idempotencia única, opt_in=true explícito y recoverable_active_view, URL original exacta. Finaliza el turno; restaura el componente original después de la interrupción (reabre/refresca si es necesario). Recupera batch_results hasta next=null; verifica digest independientemente; ACK una vez con Event ID y digest originales. COMPLETE o SUCCEEDED no implica éxito semántico. Nunca repitas despachos/entregas inciertos; reconcilia misma clave y lote existente. ACK confirma revisión, no éxito.
+El consentimiento recuperable se persiste por lote y se vincula al digest del ticket privado. Solo aplica a orígenes/workspaces registrados y adaptadores permitidos; nunca despierta un chat cerrado y se revoca con ACK de revisión o revocación explícita del widget. Las verificaciones y el payload fijo de V7 no cambian; las rutas con custody de worktree siguen excluidas. Un timeout es incertidumbre diagnóstica, no prueba de entrega fallida ni permiso para repetirla.
 
 D01-D07 demostraron entrega recuperable de alcance limitado, incluida expiración de lease de 30 minutos (D07-A, LEASE_RECOVERED, resultado pendiente 43m29s), reapertura y recuperación con evidencias de reinicio/apagado. D07-B aprobó entrega pero falló la tarea Forge. Los NO-GO históricos por latencia permanecen históricos. No hay SLA máximo de latencia de entrega. Se requiere el widget original restaurado; no hay garantía de despertar navegador cerrado ni de duración ilimitada ni de autenticación del origen. MCP Events es experimental aislado, no instalado ni certificado en Chat normal.
 

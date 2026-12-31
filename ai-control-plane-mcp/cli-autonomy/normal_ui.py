@@ -180,6 +180,7 @@ class Watch:
             if revoke:
                 if grant is None:return {"batch_id":batch_id,"lease_active":False,"reason":"RECOVERY_NOT_GRANTED"}
                 d.execute("UPDATE normal_ui_recoverable SET revoked_at=COALESCE(revoked_at,?) WHERE batch=? AND digest=?",(now,batch_id,digest))
+                d.execute("UPDATE normal_ui_ticket SET expires=MIN(expires,?) WHERE batch=?",(now,batch_id))
                 d.execute("INSERT OR IGNORE INTO normal_ui_trace VALUES(?,?,?,?,?,?,1)",(batch_id,digest,"RECOVERY_REVOKED","server",now,now))
                 return {"batch_id":batch_id,"lease_active":False,"reason":"RECOVERY_REVOKED"}
             if grant is not None and grant["revoked_at"] is not None:
