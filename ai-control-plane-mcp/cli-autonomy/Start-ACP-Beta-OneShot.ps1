@@ -9,7 +9,7 @@ param(
  [ValidateSet(0,39,41,42,44,45,46,47,48,49,50,52,54,55,56,57,60,61,62,63,64,65)][int]$ExpectedTools=65,
  [string]$Distro='Ubuntu',
  [switch]$VerifyWslRoot,
- [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile='pax-nvidia',
+ [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile,
  [switch]$NonInteractive,
  [switch]$VisibleConsoles,
  [switch]$DailyStart,

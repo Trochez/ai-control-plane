@@ -37,9 +37,9 @@ The install checks the legacy WSL MCP and runs unit tests plus stdio tool discov
 
 Stop only the existing tunnel client with Ctrl+C in its original terminal, then run:
 
-    & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\start-tunnel.ps1"
+    & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\start-tunnel.ps1" -TunnelProfile 'existing-profile'
 
-Refresh the existing ChatGPT plugin tools. Expect 35 tools (24 base + 6 agent + 5 research). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile pax-nvidia. No original profile is overwritten.
+Refresh the existing ChatGPT plugin tools. Expect 35 tools (24 base + 6 agent + 5 research). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile <original-profile>. No original profile is overwritten.
 
 ## Adapter and client configuration / Configuración
 

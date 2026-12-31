@@ -180,9 +180,9 @@ Prefer ordinary OS privileges when feasible. The standard command below lets the
 
 ```powershell
 # Standard privileges / privilegios normales; use actual discovery count.
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test -TunnelProfile 'existing-profile'
 # Optional local provider port / puerto opcional del proveedor local:
-# & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test -ProviderPort 20128
+# & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test -TunnelProfile 'existing-profile' -ProviderPort 20128
 ```
 
 ```powershell
@@ -246,7 +246,7 @@ Run OneShot with the registered profile (replace `mi-perfil`):
 
 If the installed launcher is outdated, update it through the reviewed procedure; persistence does not prove remote connectivity. Verify `tunnel-client doctor`, `server_info` and `agent_info`.
 
-`-TunnelProfile pax-nvidia` remains the backward-compatible default **only**. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. An already active tunnel must match the selected run profile; a mismatched or unidentified tunnel is never stopped automatically. Confirm remote connectivity separately with `server_info` and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
+The tunnel profile must be supplied explicitly; there is no default. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. An already active tunnel must match the selected run profile; a mismatched or unidentified tunnel is never stopped automatically. Confirm remote connectivity separately with `server_info` and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
 
 ## 5. Monitor OneShot and resource policy
 

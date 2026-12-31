@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile='pax-nvidia')
+param([Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile)
 $ErrorActionPreference='Stop'
 $Base=Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $pin=Join-Path $Base 'worker-python.path'

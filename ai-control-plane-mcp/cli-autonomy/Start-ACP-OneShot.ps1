@@ -12,7 +12,7 @@ param(
     [string]$ForgePath = '',
     [switch]$RequireResearchGrant,
     [switch]$Elevated,
-    [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile = 'pax-nvidia',
+    [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile,
     [switch]$NonInteractive,
     [switch]$VisibleConsoles
 )

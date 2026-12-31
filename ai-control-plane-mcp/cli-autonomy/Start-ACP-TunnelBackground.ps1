@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile = 'pax-nvidia')
+param([Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile)
 $ErrorActionPreference='Stop'
 $cfg = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'config.json') | ConvertFrom-Json
 $state = $cfg.state_dir
