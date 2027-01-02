@@ -62,6 +62,8 @@ class OperationalMigratorTests(unittest.TestCase):
             script_dir.mkdir()
             script = script_dir / SCRIPT.name
             shutil.copy2(SCRIPT, script)
+            for helper in ('ACP-WorkerTask.ps1', 'Launch-ACP-Background.vbs', 'Watch-ACP-Worker.ps1'):
+                shutil.copy2(SCRIPT.with_name(helper), script_dir / helper)
             payload = script_dir / 'fixture.ps1'
             payload.write_text("Write-Output 'fixture'\n", encoding='utf-8')
             manifest = base / 'installed-source-manifest.json'
