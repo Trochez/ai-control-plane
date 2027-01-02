@@ -45,9 +45,28 @@ function Assert-TaskActions([object[]]$Tasks,[string]$Root) {
 }
 function Assert-AdmissionClosed([string]$Root) {
     $remaining = @(Get-ProcessInventory $Root | Where-Object {
-        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)'
+        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)' -or
+        $_.CommandLine -match '(?i)(?:Start-ACP-TunnelBackground\.ps1|start-tunnel\.ps1)'
     })
-    if ($remaining.Count) { throw 'Gateway admission close could not be verified.' }
+    if ($remaining.Count) { throw 'Gateway admission close or tunnel respawn suppression could not be verified.' }
+}
+function Stop-Admission([string]$Root,[object]$Tunnel) {
+    $launchers = @(Get-ProcessInventory $Root | Where-Object {
+        $_.CommandLine -match '(?i)(?:Start-ACP-TunnelBackground\.ps1|start-tunnel\.ps1)'
+    })
+    foreach ($launcher in $launchers) {
+        if ([int]$launcher.ProcessId -eq $PID) { throw 'Refusing to stop the maintenance wrapper itself.' }
+        $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($launcher.ProcessId)" -ErrorAction SilentlyContinue
+        if (-not $current -or [string]$current.CommandLine -cne [string]$launcher.CommandLine) { throw "Tunnel launcher identity changed: $($launcher.ProcessId)" }
+        Stop-Process -Id ([int]$launcher.ProcessId) -Force -ErrorAction Stop
+    }
+    $tunnelAtStop = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
+    if ($tunnelAtStop.Count -ne 1 -or [string]$tunnelAtStop[0].CommandLine -cne [string]$Tunnel.CommandLine) { throw 'Tunnel process identity changed before admission close.' }
+    Stop-Process -Id ([int]$Tunnel.ProcessId) -Force -ErrorAction Stop
+    foreach ($launcher in $launchers) {
+        if (Get-CimInstance Win32_Process -Filter "ProcessId=$($launcher.ProcessId)" -ErrorAction SilentlyContinue) { throw 'Dedicated tunnel launcher remained after admission close.' }
+    }
+    if (@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'").Count) { throw 'Tunnel process respawned during admission close.' }
 }
 function Get-Snapshot([string]$Path) {
     $code = @'
@@ -114,6 +133,10 @@ try {
     Assert-TunnelIdentity $ExpectedProfile
     $tunnel = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")[0]
     $processes = @(Get-ProcessInventory $root)
+    $pendingPrimary = Get-Snapshot $db
+    $pendingBatch = Get-Snapshot $batchDb
+    Assert-Idle $pendingPrimary 'Primary database precheck'
+    Assert-Idle $pendingBatch 'Batch database precheck'
     foreach ($process in $processes) { Write-Host ('TARGET_PROCESS pid={0} name={1}' -f $process.ProcessId,$process.Name) }
     foreach ($task in $tasks) { Write-Host ('TARGET_TASK name={0} state={1}' -f $task.TaskName,$task.State) }
     Write-Host 'Confirmation APPLY_ACP_65 accepted; closing admission.'
@@ -123,6 +146,7 @@ try {
             $disabledByUs += @($task)
         }
     }
+    Stop-Admission $root $tunnel
     foreach ($gateway in @(Get-ProcessInventory $root | Where-Object {
         $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)'
     })) {
@@ -133,8 +157,6 @@ try {
         if ($closed) { throw "Gateway remained after admission close: $($gateway.ProcessId)" }
     }
     Assert-AdmissionClosed $root
-    $pendingPrimary = Get-Snapshot $db
-    $pendingBatch = Get-Snapshot $batchDb
     $deadline = (Get-Date).AddSeconds($IdleTimeoutSeconds)
     do {
         Assert-TunnelIdentity $ExpectedProfile
@@ -150,6 +172,13 @@ try {
         if ((Get-Date) -ge $deadline) { throw 'Timed out waiting for both ACP databases to become idle.' }
         Start-Sleep -Seconds $PollSeconds
     } while ($true)
+    Assert-AdmissionClosed $root
+    $finalPrimary = Get-Snapshot $db
+    $finalBatch = Get-Snapshot $batchDb
+    Assert-Idle $finalPrimary 'Final primary database check'
+    Assert-Idle $finalBatch 'Final batch database check'
+    Assert-PendingPreserved $pendingPrimary $finalPrimary 'Primary database'
+    Assert-PendingPreserved $pendingBatch $finalBatch 'Batch database'
     foreach ($process in @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript)\.exe$' })) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
         if (-not $current -or [string]$current.CommandLine -cne [string]$process.CommandLine) { throw "Process identity changed before controlled stop: $($process.ProcessId)" }

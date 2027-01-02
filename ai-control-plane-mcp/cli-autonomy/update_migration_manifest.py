@@ -22,6 +22,7 @@ tracked = set(subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z']
 if not set(paths) <= tracked:
     raise SystemExit('Manifest contains untracked or missing paths')
 changed_payload = {
+    'ai-control-plane-mcp/cli-autonomy/Invoke-ACP-Maintenance.ps1',
     'ai-control-plane-mcp/cli-autonomy/acp_combined_dispatch_candidate_20261214.py',
     'ai-control-plane-mcp/cli-autonomy/acp_delivery_contract_candidate_20261214.py',
     'ai-control-plane-mcp/cli-autonomy/normal_batches.py',
@@ -30,6 +31,8 @@ changed_payload = {
     'ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1',
     'ai-control-plane-mcp/cli-autonomy/Migrate-ACP-Coordinator.ps1',
 }
+if args.refresh:
+    paths.setdefault('ai-control-plane-mcp/cli-autonomy/Invoke-ACP-Maintenance.ps1', '')
 if args.refresh and not changed_payload <= set(paths):
     raise SystemExit('Manifest inventory does not include every changed installed payload')
 payload = [p for p in paths if p.startswith(prefix) and '/' not in p[len(prefix):]]
