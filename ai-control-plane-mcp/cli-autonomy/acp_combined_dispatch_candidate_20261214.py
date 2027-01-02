@@ -197,7 +197,7 @@ def submit_watch(q,nodes,idempotency_key,origin_url,route_mode,opt_in,adapter=No
 def _submit_watch(q,nodes,idempotency_key,origin_url,route_mode,opt_in,adapter=None,*,timing=False,pilot_phase=None,pilot_manifest=None):
     # No ledger creation, queue dispatch, or ticket mutation before validation.
     spaces=[n.get("workspace") for n in nodes] if isinstance(nodes,list) and all(isinstance(n,dict) for n in nodes) else None
-    check=preflight(q.c,origin_url,spaces,route_mode,opt_in)
+    check=preflight(q.c,origin_url,spaces,route_mode,opt_in,adapter)
     if not check["ready"]:
         return dict(check,dispatch_state="REJECTED_BEFORE_DISPATCH",auto_resume=False)
     origin_url=canonical_url(origin_url)
@@ -231,7 +231,7 @@ def _submit_watch(q,nodes,idempotency_key,origin_url,route_mode,opt_in,adapter=N
     except PermissionError:return dict(ready=False,reason="WORKTREE_SCOPE_OR_CUSTODY_REJECTED",dispatch_state="REJECTED_BEFORE_DISPATCH",auto_resume=False)
     if wt_binding and (timing or pilot_phase is not None):raise PermissionError("Worktree route cannot mix profiles")
     recoverable_route=route_mode=="recoverable_active_view"
-    if recoverable_route and (wt_binding or pilot_phase is not None):raise PermissionError("Recoverable profile not yet qualified for special pilot or worktree custody")
+    if recoverable_route and wt_binding:raise PermissionError("Recoverable profile is not qualified for worktree custody")
     request=canonical({"nodes":normalized,"adapter":adapter})
     digest=hashlib.sha256(request.encode()).hexdigest()
     watch=Watch(q)

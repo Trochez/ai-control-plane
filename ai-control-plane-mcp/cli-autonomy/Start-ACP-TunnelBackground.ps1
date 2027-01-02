@@ -12,9 +12,9 @@ try {
     $shell = Join-Path $PSHOME 'powershell.exe'
     $script = Join-Path $PSScriptRoot 'start-tunnel.ps1'
     $arguments = '-NoProfile -NonInteractive -File "' + $script + '" -TunnelProfile ' + $TunnelProfile
-    $process = Start-Process -FilePath $shell -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $state 'tunnel-background.out.log') -RedirectStandardError (Join-Path $state 'tunnel-background.err.log') -Wait -PassThru
-    Add-Content -LiteralPath $log -Value ('Tunnel launcher exited: ' + $process.ExitCode)
-    exit $process.ExitCode
+    Start-Process -FilePath $shell -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $state 'tunnel-background.out.log') -RedirectStandardError (Join-Path $state 'tunnel-background.err.log') | Out-Null
+    Add-Content -LiteralPath $log -Value ('Tunnel launcher detached for profile ' + $TunnelProfile)
+    exit 0
 } catch {
     # No runtime key or arbitrary command line in diagnostics.
     Add-Content -LiteralPath $log -Value ('Tunnel launcher failed: ' + $_.Exception.GetType().Name)

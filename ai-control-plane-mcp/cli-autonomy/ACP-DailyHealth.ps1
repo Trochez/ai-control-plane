@@ -23,7 +23,7 @@ function Invoke-ACPProbe([string]$FilePath,[string[]]$Arguments,[int]$TimeoutSec
         $stderr = $proc.StandardError.ReadToEndAsync()
         if (!$proc.WaitForExit($TimeoutSeconds * 1000)) {
             try { $proc.Kill(); $proc.WaitForExit() } catch {}
-            throw 'Read-only probe timed out'
+            throw ("Read-only probe timed out after {0} seconds: {1}" -f $TimeoutSeconds,$FilePath)
         }
         # Bound the wait even if a descendant inherited a stream handle.
         $tasks = [System.Threading.Tasks.Task[]]@($stdout,$stderr)

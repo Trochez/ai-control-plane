@@ -14,6 +14,16 @@ from acp_background import console_flags
 
 
 class BackgroundProcessTests(unittest.TestCase):
+    def test_one_shot_probe_timeout_has_exact_diagnostic(self):
+        helper = Path(__file__).with_name("ACP-DailyHealth.ps1").read_text(encoding="utf-8")
+        self.assertIn('Read-only probe timed out after {0} seconds: {1}', helper)
+
+    def test_tunnel_launcher_is_detached_and_profile_scoped(self):
+        launcher = Path(__file__).with_name("Start-ACP-TunnelBackground.ps1").read_text(encoding="utf-8")
+        self.assertIn("-WindowStyle Hidden", launcher)
+        self.assertNotIn("-Wait", launcher)
+        self.assertIn("-TunnelProfile ' + $TunnelProfile", launcher)
+
     def test_flags_platform(self):
         self.assertEqual(console_flags(), subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
 
@@ -178,7 +188,14 @@ class BackgroundProcessTests(unittest.TestCase):
                 proc = subprocess.Popen([str(host), "//B", "//Nologo", str(root / "Launch-ACP-Background.vbs"),
                                          "tunnel", "fixture-profile"], env=env)
                 try:
-                    self.assertEqual(proc.wait(timeout=40), code)
+                    self.assertEqual(proc.wait(timeout=40), 0)
+                    deadline = time.monotonic() + 20
+                    while not (root / "after-stderr.json").exists() and time.monotonic() < deadline:
+                        time.sleep(.1)
+                    self.assertTrue((root / "after-stderr.json").exists(), "detached tunnel did not finish")
+                    deadline = time.monotonic() + 10
+                    children = psutil.Process(proc.pid).children(recursive=True) if proc.poll() is None else []
+                    psutil.wait_procs(children, timeout=10)
                     observed = json.loads((root / "after-stderr.json").read_text())
                     self.assertFalse(observed["visible"])
                     self.assertFalse(observed["foreground"])
@@ -190,18 +207,18 @@ class BackgroundProcessTests(unittest.TestCase):
                     self.assertIn("fixture native stderr", err)
                     self.assertNotIn("fixture native stderr", out)
                     self.assertNotIn("fixture-not-a-real-key", out + err + log)
-                    self.assertIn("Tunnel launcher exited: " + str(code), log)
+                    self.assertIn("Tunnel launcher detached for profile fixture-profile", log)
                     self.assertNotIn("RemoteException", log)
                     print("PS51_TUNNEL_NATIVE_STDERR", code, observed)
                 finally:
-                    children = psutil.Process(proc.pid).children(recursive=True) if proc.poll() is None else []
+                    children = [p for p in psutil.process_iter(["cmdline"]) if str(root / "fixture.py") in " ".join(p.info.get("cmdline") or [])]
                     if proc.poll() is None:
                         proc.terminate()
                     proc.wait(timeout=5)
                     for child in children:
                         try:
                             child.kill()
-                        except psutil.NoSuchProcess:
+                        except (psutil.NoSuchProcess, psutil.AccessDenied):
                             pass
                     psutil.wait_procs(children, timeout=5)
 

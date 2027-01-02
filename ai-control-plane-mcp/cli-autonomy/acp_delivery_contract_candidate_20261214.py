@@ -43,7 +43,7 @@ def policy(config):
         raise ValueError("INVALID_POLICY")
     return set(project_pilot.spaces(config)),{canonical_url(u) for u in urls}
 
-def preflight(config,origin_url,workspaces,route_mode="active_view",opt_in=False):
+def preflight(config,origin_url,workspaces,route_mode="active_view",opt_in=False,adapter=None):
     """A pure admission check; readiness does not establish a live UI."""
     def result(code,ready=False):
         return dict(ready=ready,reason=code,mode=route_mode if route_mode in MODES else "invalid",
@@ -63,6 +63,9 @@ def preflight(config,origin_url,workspaces,route_mode="active_view",opt_in=False
         return result("INVALID_WORKSPACES")
     if not set(workspaces)<=spaces:
         return result("WORKSPACE_NOT_ALLOWED")
+    adapters=config.get("adapters",{})
+    if adapter is not None and (not isinstance(adapter,str) or adapter not in adapters):
+        return result("ADAPTER_NOT_ALLOWED")
     if origin not in urls:
         return result("ORIGIN_NOT_REGISTERED")
     if not project_pilot.allows(config,origin,workspaces):
@@ -134,6 +137,8 @@ def delivery_status(config,ledger,batch_id,origin_url,now=None):
             state="OTHER_ROUTE_OR_HOLD"
         elif ticket is None:
             state="NOT_ARMED"
+        elif grant is not None and grant["revoked_at"] is not None:
+            state="RECOVERY_REVOKED"
         elif phases.intersection({"HOST_ERROR","CLAIM_UNCERTAIN","HOST_CALL_EXCEPTION","HOST_PROMISE_REJECTED","HOST_RESPONSE_ERROR"}):
             state="DELIVERY_UNCERTAIN"
         elif "HOST_RETURNED" in phases:
@@ -144,8 +149,7 @@ def delivery_status(config,ledger,batch_id,origin_url,now=None):
             state="SEND_ATTEMPT_NOT_REVIEWED"
         elif ticket["claimed"] is not None:
             state="CLAIMED_NOT_REVIEWED"
-        elif grant is not None and grant["revoked_at"] is not None:
-            state="RECOVERY_REVOKED"
+
         elif grant is not None and now>=ticket["expires"]:
             state="RECOVERABLE_WAITING_FOR_WIDGET"
         elif "TEARDOWN" in phases:

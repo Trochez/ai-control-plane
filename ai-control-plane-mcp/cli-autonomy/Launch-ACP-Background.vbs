@@ -39,6 +39,7 @@ ElseIf mode = "tunnel" And WScript.Arguments.Count = 2 Then
     pwsh = shell.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\WindowsPowerShell\v1.0\powershell.exe"
     script = base & "\Start-ACP-TunnelBackground.ps1"
     code = shell.Run(Quote(pwsh) & " -NoProfile -NonInteractive -File " & Quote(script) & " -TunnelProfile " & profile, 0, True)
+    WScript.Quit code
 Else
     WScript.Quit 64
 End If

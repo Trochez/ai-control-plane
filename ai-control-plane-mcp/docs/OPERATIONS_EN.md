@@ -2,7 +2,7 @@
 
 Migration Apply is not certified and is blocked by the coordinator. Do not treat a source self-test or successful preflight as deployment acceptance. A synchronous `run_command` request timeout ends that request’s wait and does not report whether a spawned process stopped. An asynchronous job has its own ID and status/result lifecycle; inspect and recover it rather than starting a duplicate.
 
-**Background worker candidate:** see [Windows startup, migration, rollback and acceptance](BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
+**Background worker candidate:** see [Windows startup, migration, rollback and acceptance](BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting. Probe timeout diagnostics include the exact limit and executable; the hidden tunnel launcher detaches and keeps the selected profile in its argument.
 
 
 [Beta operational profiles](BETA_EN.md)
@@ -79,6 +79,7 @@ Use Update-ACP-OneShot.ps1 without -Apply to check hashes; drain jobs and review
 
 ## Batch operation
 Preflight, submit one batch with unique idempotency key, explicit opt_in=true and recoverable_active_view, exact origin URL. Finish chat turn; restore the original component after interruption (reopen/refresh when needed). Pull batch_results until next=null; verify digest independently; ACK once with original event ID and digest. COMPLETE or SUCCEEDED does not imply semantic success. Never resubmit uncertain dispatch or delivery; reconcile same key and existing batch. An ACK records review, not success.
+Recoverable consent is persisted per batch and tied to the private ticket digest. It applies only to registered origins/workspaces and an allowed adapter, never enables closed-chat wakeup, and is revoked by review ACK or explicit widget revocation. V7 review checks and its fixed payload remain unchanged; worktree-custody routes remain excluded. A timeout is diagnostic uncertainty, not proof of failed delivery or permission to replay.
  
 D01-D07 demonstrated scoped recoverable delivery including expired 30-minute lease (D07-A, LEASE_RECOVERED, 43m29s result pending), reopen and restart/power-cycle recovery evidence. D07-B delivery passed but Forge workload failed. Historical latency NO-GOs remain historical. No maximum delivery latency criterion now. The original live widget is still required; no closed-browser wakeup or unlimited-duration guarantee, and no claim of authenticated host origin. MCP Events is isolated experimental code, not installed or certified for normal chat.
 
