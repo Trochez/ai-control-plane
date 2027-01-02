@@ -1,0 +1,97 @@
+{
+  "report_id": "P0B-CHECKPOINT",
+  "date": "2026-12-16T11:49:00-05:00",
+  "scope": "D:\\works\\ai-control-plane\\acp-transport-continuation-recovery-20261216 (staged only)",
+  "live_runtime_touched": false,
+  "restart_performed": false,
+  "db_rewound": false,
+  "process_killed": false,
+  "additional_pilot_dispatched": false,
+  "config_changed": false,
+  "installed_anything": false,
+
+  "interpreter": {
+    "path": "C:\\Users\\tromo\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+    "version": "Python 3.12.10"
+  },
+
+  "baseline_p0a": {
+    "command": "C:\\Users\\tromo\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m unittest tests.test_resource_catalog tests.test_telemetry -v",
+    "exit_code": 1,
+    "total_tests": 28,
+    "failures": 2,
+    "errors": 0,
+    "failures_detail": [
+      "test_read_resource_existing ... FAIL — used wrong expected hash (_hash(RESOURCE_URI bytes)) against catalog RESOURCE_SHA256; pre-existing stale test expectation",
+      "test_telemetry_query ... FAIL — expected mount recorded in constructor; handler does not mount in constructor; pre-existing stale test expectation"
+    ]
+  },
+
+  "changes": {
+    "tests/test_resource_catalog.py": [
+      "test_read_resource_existing: served_sha256 now uses verified catalog constant RESOURCE_SHA256 (matching actual fixture bytes) instead of _hash(RESOURCE_URI.encode()); added mismatch_reason == OK assertion.",
+      "test_telemetry_query replaced by two tests: test_telemetry_query_no_mount_in_constructor (negative coverage: constructor emits no MOUNT event; client events never invented) and test_telemetry_query_explicit_mount (explicitly recorded mount is queryable under MOUNT stage)."
+    ]
+  },
+
+  "fixture_hash_verification": {
+    "method": "sha256 of actual served fixture bytes (normal_batch_watch.html / normal_batch_watch_v5.html) via _hash_html.py",
+    "normal_batch_watch.html": {
+      "size_bytes": 9246,
+      "sha256": "6548f85e36ec2b2432fe5be374d7963d6d1b1ebfdb097b9245c33c1f30dd22ac",
+      "matches_catalog_constant": "R1_BASELINE_SHA256 / R1_BASELINE_SIZE_BYTES: true"
+    },
+    "normal_batch_watch_v5.html": {
+      "size_bytes": 10478,
+      "sha256": "64360b5dd84f3eb4939be67fd288c501ce14066be0e308305555db7c41806b1b",
+      "matches_catalog_constant": "RESOURCE_SHA256 / RESOURCE_SIZE_BYTES: true"
+    },
+    "conclusion": "Catalog hash/size constants are verified against actual fixture bytes, not URI-derived hashes."
+  },
+
+  "test_run": {
+    "command": "C:\\Users\\tromo\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m unittest tests.test_resource_catalog tests.test_telemetry -v",
+    "interpreter": "C:\\Users\\tromo\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+    "exit_code": 0,
+    "total_tests": 29,
+    "failures": 0,
+    "errors": 0,
+    "all_passed": true,
+    "mock_tests": "tests/test_resource_catalog.py + tests/test_telemetry.py — all host interactions explicitly labeled MOCK; in-memory temp SQLite state dirs only; no live MCP host, no network, no browser.",
+    "live_protocol_tests": "none — no live runtime/config/DB/ledger writes, no integration, no restart, no pilots, no authorization changes, no browser automation, no timer modifications."
+  },
+
+  "syntax_check": {
+    "command": "C:\\Users\\tromo\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m py_compile src/handler.py src/resource_catalog.py src/telemetry.py tests/test_resource_catalog.py tests/test_telemetry.py",
+    "exit_code": 0,
+    "result": "SYNTAX_OK"
+  },
+
+  "file_hashes": {
+    "src/handler.py": "81067aa6d7e462a2bc32698b1e860da3736d402d25fda303cbf050a6ef3628fa",
+    "src/resource_catalog.py": "212af2d35a3e4af049cf11b645c0acc1ed91c0c0e2672192496faf51acfbb9b9",
+    "src/telemetry.py": "db790ccd4b4a492735e74e6aae4dac5a861458e72b1ae9725db5f65d04564833",
+    "tests/test_resource_catalog.py": "c952d074ccb9e675c421dfc36034c9affeaa322b182a8bc08ec856ecf2230981",
+    "tests/test_telemetry.py": "d961d98edad16782f64dfac33de975da4d65d689baca6d9709a3a7a634e46b87",
+    "fixtures/r1_resource.json": "548b5a532a4d8bd0d3c3f351b2bed4ebbdcc0f2b2d0154b2926591b9140f3b39"
+  },
+
+  "resource_catalog_sqlite_safety": {
+    "connections": "Every sqlite3.connect is wrapped in try/finally with d.close(); _init_db/register/get/all/record_served/check_cache_match/compatibility_report/close/query all close connections.",
+    "close": "ResourceCatalog.close() checkpoints WAL (TRUNCATE) then closes; Telemetry.close() checkpoints WAL, switches journal_mode to DELETE, and removes -wal/-shm sidecars so the temp state dir can be removed on Windows.",
+    "tests_use_isolated_temp_db": "setUp uses tempfile.TemporaryDirectory(prefix=...) with addCleanup cleanup; tearDown calls close(); each test gets a fresh isolated SQLite DB; no live DB written."
+  },
+
+  "scope_guard": {
+    "no_live_runtime_config_db_ledger_writes": true,
+    "no_integration": true,
+    "no_restart": true,
+    "no_pilots": true,
+    "no_authorization_changes": true,
+    "no_browser_automation": true,
+    "no_timer_modifications": true,
+    "transport_continuation_claim": "No claim that transport/continuation is fixed; only staged candidate test suite qualified."
+  },
+
+  "verdict": "PASS — all 29 staged unittest tests pass (exit 0, 0 failures, 0 errors); stale expectations corrected without weakening coverage; hash matched from actual fixture bytes; constructor emits no client mount; server stages accurately labeled; negative coverage added; SQLite connections closed safely; tests use isolated temp DB only; syntax checks pass; no live runtime touched."
+}
