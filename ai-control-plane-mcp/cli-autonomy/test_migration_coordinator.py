@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -41,20 +42,39 @@ class OperationalMigratorTests(unittest.TestCase):
     def test_apply_does_not_run_on_invocation_without_switch(self):
         self.assertIn('PREFLIGHT_PASS;', SCRIPT.read_text(encoding='utf-8'))
 
-    def test_wrapper_closes_admission_before_idle_and_restores_explicitly(self):
+    def test_wrapper_closes_admission_then_applies_and_restarts_in_finally(self):
         wrapper = SCRIPT.with_name('Invoke-ACP-Maintenance.ps1').read_text(encoding='utf-8')
         close = wrapper.index("Write-Host 'Confirmation APPLY_ACP_65 accepted; closing admission.'")
         idle = wrapper.index('Assert-PendingPreserved $pendingPrimary $primary')
+        apply = wrapper.index('& $operator -Mode Apply')
+        final = wrapper.index('} finally {')
+        restart = wrapper.index('$oneShot -CLI forge -TunnelProfile $ExpectedProfile -Elevated')
         self.assertLess(close, idle)
-        self.assertIn("if ($originalStates[$task.TaskName] -ne 'Disabled')", wrapper)
-        self.assertIn("if ($originalStates[$task.TaskName] -eq 'Disabled')", wrapper)
-        self.assertIn("if ([string]$task.TaskName -eq 'ACP-Worker-Kick') { continue }", wrapper)
-        self.assertNotIn("Join-Path $PSScriptRoot 'Start-ACP-OneShot.ps1'", wrapper)
+        self.assertLess(idle, apply)
+        self.assertLess(apply, final)
+        self.assertGreater(restart, final)
+        self.assertIn("Join-Path $root 'Start-ACP-OneShot.ps1'", wrapper)
+        self.assertIn("-Confirmation 'APPLY_ACP_65' -AllowOfflineTunnel", wrapper)
+        self.assertIn("$_.CommandLine -match '(?i)(?:^|\\s)serve(?:\\s|$)'", wrapper)
+        self.assertIn("$primaryFailure = $_", wrapper)
+        self.assertIn("$restartFailure += $_.Exception.Message", wrapper)
+        self.assertNotIn(r'\\bserve\\b', wrapper)
+        self.assertNotIn('Apply deliberately not invoked', wrapper)
         self.assertIn('tunnel-client)\\.exe$', wrapper)
-        self.assertIn('-AllowOfflineTunnel', wrapper)
         self.assertIn('Stop-Process -Id ([int]$tunnel.ProcessId)', wrapper)
-        self.assertIn("Write-Host 'OFFLINE_CHECK_COMPLETE; Apply deliberately not invoked.'", wrapper)
-        self.assertNotIn("& $operator -Mode Apply", wrapper)
+        self.assertIn('Gateway remained after admission close:', wrapper)
+        self.assertIn('Gateway identity changed before admission close:', wrapper)
+
+    def test_isolated_mock_contract_apply_and_restart_success_and_failure(self):
+        wrapper = SCRIPT.with_name('Invoke-ACP-Maintenance.ps1').read_text(encoding='utf-8')
+        self.assertIn("& $operator -Mode Apply", wrapper)
+        self.assertIn("-Confirmation 'APPLY_ACP_65' -AllowOfflineTunnel", wrapper)
+        self.assertIn("$oneShot -CLI forge -TunnelProfile $ExpectedProfile -Elevated", wrapper)
+        self.assertIn('finally {', wrapper)
+        self.assertIn("$primaryFailure = $_", wrapper)
+        self.assertIn("if ($restoreErrors.Count) { $restartFailure", wrapper)
+        self.assertIn("if ($primaryFailure) {", wrapper)
+        self.assertIn("if ($restartFailure) {", wrapper)
 
     def test_offline_check_is_opt_in_and_only_accepts_absent_tunnel(self):
         source = SCRIPT.with_name('Deploy-ACP-Operator.ps1').read_text(encoding='utf-8')

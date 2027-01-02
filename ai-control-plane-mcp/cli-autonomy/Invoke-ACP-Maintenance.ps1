@@ -97,6 +97,8 @@ $tasks = @(Get-ACPTasks)
 $originalStates = @{}
 foreach ($task in $tasks) { $originalStates[$task.TaskName] = [string]$task.State }
 $disabledByUs = @()
+$primaryFailure = $null
+$restartFailure = $null
 try {
     Assert-TunnelIdentity $ExpectedProfile
     $tunnel = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")[0]
@@ -110,10 +112,12 @@ try {
             $disabledByUs += @($task)
         }
     }
-    foreach ($gateway in @(Get-ProcessInventory $root | Where-Object { $_.CommandLine -match '(?i)\\bserve\\b' })) {
+    foreach ($gateway in @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)' })) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($gateway.ProcessId)" -ErrorAction SilentlyContinue
         if (-not $current -or [string]$current.CommandLine -cne [string]$gateway.CommandLine) { throw "Gateway identity changed before admission close: $($gateway.ProcessId)" }
         Stop-Process -Id ([int]$gateway.ProcessId) -Force -ErrorAction Stop
+        $closed = Get-CimInstance Win32_Process -Filter "ProcessId=$($gateway.ProcessId)" -ErrorAction SilentlyContinue
+        if ($closed) { throw "Gateway remained after admission close: $($gateway.ProcessId)" }
     }
     $pendingPrimary = Get-Snapshot $db
     $pendingBatch = Get-Snapshot $batchDb
@@ -149,7 +153,11 @@ try {
     }
     & $operator -Mode Check -InstallRoot $InstallRoot -ExpectedProfile $ExpectedProfile -AllowOfflineTunnel
     if ($LASTEXITCODE -ne 0) { throw 'Deploy operator offline Check failed.' }
-    Write-Host 'OFFLINE_CHECK_COMPLETE; Apply deliberately not invoked.'
+    & $operator -Mode Apply -InstallRoot $InstallRoot -ExpectedProfile $ExpectedProfile -EvidencePath (Join-Path $PSScriptRoot 'acp-deploy-evidence.json') -Confirmation 'APPLY_ACP_65' -AllowOfflineTunnel
+    if ($LASTEXITCODE -ne 0) { throw 'Deploy operator Apply failed.' }
+    Write-Host 'APPLY_COMPLETE; recovery will restart the installed OneShot.'
+} catch {
+    $primaryFailure = $_
 } finally {
     $restoreErrors = @()
     foreach ($task in $tasks) {
@@ -162,5 +170,14 @@ try {
             catch { $restoreErrors += $_ }
         }
     }
-    if ($restoreErrors.Count) { throw ('Maintenance finalization failed; verify rollback/outbox and restart manually: ' + (($restoreErrors | ForEach-Object { $_.Exception.Message }) -join '; ')) }
+    if ($restoreErrors.Count) { $restartFailure = 'Task restoration failed: ' + (($restoreErrors | ForEach-Object { $_.Exception.Message }) -join '; ') }
+    try {
+        $oneShot = Join-Path $root 'Start-ACP-OneShot.ps1'
+        if (-not (Test-Path -LiteralPath $oneShot -PathType Leaf)) { throw "Installed OneShot absent: $oneShot" }
+        & $oneShot -CLI forge -TunnelProfile $ExpectedProfile -Elevated
+        if ($LASTEXITCODE -ne 0) { throw "Installed OneShot exited with code $LASTEXITCODE" }
+    } catch { if ($restartFailure) { $restartFailure += '; ' }; $restartFailure += $_.Exception.Message }
 }
+if ($primaryFailure) { if ($restartFailure) { throw "Maintenance failed: $($primaryFailure.Exception.Message); recovery/restart failed: $restartFailure" }; throw $primaryFailure }
+if ($restartFailure) { throw "Maintenance completed but recovery/restart failed: $restartFailure" }
+Write-Host 'RECOVERY_RESTART=PASS'
