@@ -45,6 +45,13 @@ class OperationalMigratorTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt' and shutil.which('powershell.exe'), 'requires Windows PowerShell 5.1')
     def test_isolated_actual_apply_preserves_pending_outbox_and_backup(self):
+        tunnel = subprocess.run([
+            'powershell.exe', '-NoProfile', '-Command',
+            'if (Get-Process tunnel-client -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }',
+        ], capture_output=True, text=True, timeout=15)
+        if tunnel.returncode == 0:
+            self.skipTest('actual apply is fenced while a tunnel-client process is running')
+        self.assertEqual(tunnel.returncode, 1, tunnel.stdout + tunnel.stderr)
         with tempfile.TemporaryDirectory() as raw:
             base = Path(raw)
             script_dir = base / 'cli-autonomy'
