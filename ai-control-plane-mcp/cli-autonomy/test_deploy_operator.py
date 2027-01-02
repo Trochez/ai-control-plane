@@ -88,6 +88,16 @@ class DeployOperatorTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(config.read_text(encoding='utf-8'), json.dumps(original))
 
+    def test_check_allows_active_process_but_apply_requires_fence(self):
+        source = SCRIPT.read_text(encoding='utf-8')
+        self.assertIn('function Assert-TunnelIdentity', source)
+        self.assertIn('function Assert-ApplyFence($id)', source)
+        self.assertIn('function Get-Assessment{$id=Get-Identity;Assert-TunnelIdentity;', source)
+        self.assertIn('Queued/running jobs, pending outbox, active batches, or reservations prevent Apply.', source)
+        self.assertIn('Assert-ApplyFence $a.Identity', source)
+        self.assertIn('Apply requires the process fence and controlled stop.', source)
+        self.assertNotIn('Assert-Quiet', source)
+
     def test_schema_contract_does_not_mutate_normal_batches(self):
         source = SCRIPT.read_text(encoding='utf-8')
         self.assertIn("$target['recoverable_dispatch']=[ordered]@{enabled=$true;origin_url=$origin;workspaces=@('ai_control_plane');adapters=@('forge')}", source)
@@ -124,11 +134,15 @@ class DeployOperatorTests(unittest.TestCase):
             (state / 'normal-batches.sqlite3').unlink()
             self.assertFalse((state / 'normal-batches.sqlite3').is_file())
 
-    def test_legacy_config_without_tunnel_profile_is_rejected_cleanly(self):
+    def test_legacy_config_without_property_requires_matching_yaml_and_process(self):
         wrapper = SCRIPT.read_text(encoding='utf-8')
         migrator = SCRIPT.with_name('Migrate-ACP-Coordinator.ps1').read_text(encoding='utf-8')
         self.assertIn("$c.PSObject.Properties['tunnel_profile']", wrapper)
         self.assertIn("$c.PSObject.Properties['tunnel_profile']", migrator)
+        self.assertIn("if($profileProperty -and [string]$profileProperty.Value -cne $ExpectedProfile)", wrapper)
+        self.assertIn("if($profileProperty -and [string]$profileProperty.Value -cne $ExpectedProfile)", migrator)
+        self.assertIn("($ExpectedProfile+'.yaml')", wrapper)
+        self.assertIn("Test-TunnelProfileIdentity ([string]$t[0].CommandLine) $ExpectedProfile", wrapper)
         self.assertIn("[ValidateSet('acp-recovered-20261223-164250')][string]$ExpectedProfile = 'acp-recovered-20261223-164250'", wrapper)
 
 

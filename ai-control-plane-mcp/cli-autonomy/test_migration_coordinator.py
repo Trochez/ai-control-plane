@@ -54,7 +54,8 @@ class OperationalMigratorTests(unittest.TestCase):
         source = SCRIPT.read_text(encoding='utf-8')
         self.assertIn("$c.PSObject.Properties['tunnel_profile']", source)
         self.assertIn("$ExpectedProfile -cnotmatch '^acp-recovered-20261223-164250$'", source)
-        self.assertIn("if(!$profileProperty -or [string]$profileProperty.Value -cne $ExpectedProfile)", source)
+        self.assertIn("if($profileProperty -and [string]$profileProperty.Value -cne $ExpectedProfile)", source)
+        self.assertNotIn("if(!$profileProperty -or", source)
 
 
 if __name__ == '__main__':
