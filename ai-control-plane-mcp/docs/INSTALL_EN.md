@@ -1,10 +1,15 @@
 # Current release / Versión actual — 2026-12-19
 
+**Background worker candidate:** see [Windows startup, migration, rollback and acceptance](BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
+
+
 [English](OPERATIONS_EN.md) | [Español](OPERATIONS_ES.md)
 
 **2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.
 
 # AI Control Plane MCP — Installation and operations (English)
+
+**Migration gate:** `cli-autonomy/Migrate-ACP-Coordinator.ps1` rejects `-Apply`. Do not update an existing installation with it until the exact payload/profile is reviewed, idle and rollback behavior passes Windows checks, and runtime acceptance is recorded. Its static self-test is not deployment acceptance. Keep a separate backup and use [background-worker check/update/rollback guidance](BACKGROUND_WORKER_EN.md). A synchronous `run_command` timeout does not prove an external process stopped; asynchronous job status and recovery are independent.
 
 [Español](INSTALL_ES.md) · [Original project README](../README.md) · [Security model](../SECURITY.md)
 

@@ -1,10 +1,15 @@
 # Current release / Versión actual — 2026-12-19
 
+**Candidato de worker silencioso:** consulta [inicio, migración, rollback y aceptación en Windows](BACKGROUND_WORKER_ES.md). No declares paridad sin CI y pruebas reales; el OneShot incluye `-VisibleConsoles` para diagnóstico explícito.
+
+
 [English](OPERATIONS_EN.md) | [Español](OPERATIONS_ES.md)
 
 **2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.
 
 # AI Control Plane MCP — Instalación y operación (español)
+
+**Bloqueo de migración:** `cli-autonomy/Migrate-ACP-Coordinator.ps1` rechaza `-Apply`. No actualice una instalación existente con esta herramienta hasta revisar la carga/perfil exactos, pasar las comprobaciones de inactividad y reversión en Windows y registrar la aceptación real. Su autoprueba estática no es aceptación de despliegue. Mantenga una copia separada y siga la [guía de comprobación/actualización/reversión](BACKGROUND_WORKER_ES.md). Un timeout síncrono de `run_command` no demuestra que se detuvo un proceso externo; el estado y recuperación de trabajos asíncronos son independientes.
 
 [English](INSTALL_EN.md) · [README original](../README.md) · [Modelo de seguridad](../SECURITY.md)
 

@@ -1,5 +1,8 @@
 # ACP v0.0.1-beta.1 — distribución MVP
 
+**Candidato de worker silencioso:** consulta [inicio, migración, rollback y aceptación en Windows](BACKGROUND_WORKER_ES.md). No declares paridad sin CI y pruebas reales; el OneShot incluye `-VisibleConsoles` para diagnóstico explícito.
+
+
 [English](BETA_EN.md) | [Operación](OPERATIONS_ES.md)
 
 La etiqueta de distribución es independiente de las versiones del runtime: bridge/worker Windows 2.4.8-rc1, gateway WSL 1.1.0-rc3 y catálogo combinado cualificado de 65 herramientas. La beta no migra bases de datos ni agrega herramientas MCP. MCP Events es experimental, no una dependencia de Chat normal.

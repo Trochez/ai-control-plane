@@ -4,6 +4,7 @@ Device IDs are vendor-qualified PCI addresses (AMD) or physical GPU UUIDs
 (NVIDIA), not mutable enumeration indices. This is observational telemetry,
 not a process affinity or isolation mechanism. Never combine fragmented VRAM.
 """
+import acp_background
 import os,re,subprocess
 from pathlib import Path
 
@@ -59,7 +60,7 @@ def nvidia_devices():
     for p in paths:
         try:
             if not p.is_file():continue
-            r=subprocess.run([str(p),"--query-gpu=uuid,memory.total,memory.free","--format=csv,noheader,nounits"],capture_output=True,text=True,timeout=2,check=True,stdin=subprocess.DEVNULL)
+            r=subprocess.run([str(p),"--query-gpu=uuid,memory.total,memory.free","--format=csv,noheader,nounits"],capture_output=True,text=True,timeout=2,check=True,stdin=subprocess.DEVNULL,creationflags=acp_background.console_flags())
             rows=parse_smi(r.stdout)
             if rows:return rows
         except (ValueError,OSError,subprocess.SubprocessError):continue

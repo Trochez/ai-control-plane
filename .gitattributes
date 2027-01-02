@@ -6,3 +6,4 @@ ai-control-plane-mcp/tests/*.py -text
 ai-control-plane-mcp/deployment/** -text
 ai-control-plane-mcp/experimental/** -text
 ai-control-plane-mcp/cli-autonomy/historical/** -text
+ai-control-plane-mcp/cli-autonomy/*.vbs -text

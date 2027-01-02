@@ -15,6 +15,7 @@ import latency_observations
 
 URL_PATH = re.compile(r"/(?:g/g-[A-Za-z0-9_-]{1,200}/)?c/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 MODES = ("active_view", "recoverable_active_view", "durable_required")
+RECOVERABLE_DISPATCH = "recoverable_dispatch"
 OWNER = "local-acp"
 PHASES = frozenset(("SERVER_ARMED","INITIALIZED","POLL_ERROR","CLAIM_ATTEMPT","CLAIM_DENIED","CLAIM_UNCERTAIN","SERVER_CLAIMED","CLIENT_CLAIM_V4","CLIENT_CLAIM_V5","LEASE_RENEWED","LEASE_EXPIRED","LEASE_RECOVERED","RECOVERY_REVOKED","SEND_ATTEMPT","HOST_RETURNED","HOST_ERROR","TEARDOWN","HOST_CONFIRMATION_TIMEOUT","HOST_CALL_EXCEPTION","HOST_PROMISE_REJECTED","HOST_RESPONSE_ERROR"))
 TRANSPORTS = frozenset(("server","mcp-apps","compat"))
@@ -43,7 +44,7 @@ def policy(config):
         raise ValueError("INVALID_POLICY")
     return set(project_pilot.spaces(config)),{canonical_url(u) for u in urls}
 
-def preflight(config,origin_url,workspaces,route_mode="active_view",opt_in=False):
+def preflight(config,origin_url,workspaces,route_mode="active_view",opt_in=False,adapter=None):
     """A pure admission check; readiness does not establish a live UI."""
     def result(code,ready=False):
         return dict(ready=ready,reason=code,mode=route_mode if route_mode in MODES else "invalid",
@@ -54,6 +55,7 @@ def preflight(config,origin_url,workspaces,route_mode="active_view",opt_in=False
         return result("DURABLE_NORMAL_CHAT_UNSUPPORTED")
     if not opt_in:
         return result("EXPLICIT_OPT_IN_REQUIRED")
+
     try:
         origin=canonical_url(origin_url)
         spaces,urls=policy(config)
@@ -61,11 +63,29 @@ def preflight(config,origin_url,workspaces,route_mode="active_view",opt_in=False
         return result("INVALID_ORIGIN_OR_POLICY")
     if not isinstance(workspaces,list) or not workspaces or any(not isinstance(s,str) for s in workspaces):
         return result("INVALID_WORKSPACES")
-    if not set(workspaces)<=spaces:
+    recoverable_policy=config.get(RECOVERABLE_DISPATCH)
+    scoped_recoverable=route_mode=="recoverable_active_view" and isinstance(recoverable_policy,dict)
+    if scoped_recoverable:
+        required={"origin_url","workspaces","adapters","enabled"}
+        try:
+            valid=(set(recoverable_policy)==required and recoverable_policy["enabled"] is True
+                and canonical_url(recoverable_policy["origin_url"])==origin
+                and isinstance(recoverable_policy["workspaces"],list)
+                and bool(workspaces) and set(workspaces)<=set(recoverable_policy["workspaces"])
+                and isinstance(recoverable_policy["adapters"],list)
+                and adapter in recoverable_policy["adapters"])
+        except (ValueError,TypeError,KeyError):
+            valid=False
+        if not valid:return result("RECOVERABLE_POLICY_SCOPE_MISMATCH")
+        if any(w not in config.get("workspaces",{}) for w in workspaces):return result("WORKSPACE_NOT_ALLOWED")
+    elif not set(workspaces)<=spaces:
         return result("WORKSPACE_NOT_ALLOWED")
-    if origin not in urls:
+    adapters=config.get("adapters",{})
+    if adapter is not None and (not isinstance(adapter,str) or (adapter not in adapters and not scoped_recoverable)):
+        return result("ADAPTER_NOT_ALLOWED")
+    if origin not in urls and not scoped_recoverable:
         return result("ORIGIN_NOT_REGISTERED")
-    if not project_pilot.allows(config,origin,workspaces):
+    if not scoped_recoverable and not project_pilot.allows(config,origin,workspaces):
         return result("PILOT_ORIGIN_OR_SCOPE_NOT_ALLOWED")
     wt=config.get("worktree_scheduler")
     if isinstance(wt,dict) and wt.get("workspace") in workspaces and (set(workspaces)!={wt.get("workspace")} or wt.get("origin_url")!=origin):
@@ -95,7 +115,10 @@ def delivery_status(config,ledger,batch_id,origin_url,now=None):
         raise ValueError("INVALID_BATCH")
     origin=canonical_url(origin_url)
     spaces,urls=policy(config)
-    if origin not in urls:
+    recoverable_policy=config.get(RECOVERABLE_DISPATCH)
+    scoped_recoverable=(isinstance(recoverable_policy,dict) and recoverable_policy.get("enabled") is True
+        and recoverable_policy.get("origin_url")==origin)
+    if origin not in urls and not scoped_recoverable:
         raise PermissionError("ROUTE_NOT_AUTHORIZED")
     now=time.time() if now is None else now
     with readonly(ledger) as db:
@@ -106,9 +129,13 @@ def delivery_status(config,ledger,batch_id,origin_url,now=None):
         intent=db.execute("SELECT request FROM dispatch_intent WHERE batch=?",(batch_id,)).fetchone()
         if intent:
             try:
-                nodes=json.loads(intent[0])["nodes"]
+                request=json.loads(intent[0])
+                nodes=request["nodes"]
                 if not isinstance(nodes,list) or not nodes:
                     raise ValueError
+                if scoped_recoverable:
+                    if not set(n["workspace"] for n in nodes)<=set(recoverable_policy.get("workspaces",[])) or request.get("adapter") not in recoverable_policy.get("adapters",[]):
+                        raise ValueError
                 for node in nodes:
                     name=node["workspace"]
                     if not isinstance(name,str):
@@ -116,12 +143,21 @@ def delivery_status(config,ledger,batch_id,origin_url,now=None):
                     members.add(name)
             except (ValueError,TypeError,KeyError):
                 raise PermissionError("SCOPE_NOT_VERIFIED") from None
-        if not members or not members<=spaces or not project_pilot.allows(config,origin,members):
+        if not members or (not members<=spaces and not scoped_recoverable) or (not project_pilot.allows(config,origin,members) and not scoped_recoverable):
             raise PermissionError("SCOPE_NOT_VERIFIED")
         project_pilot.allowed_read(db,config,batch_id,members,intent[0] if intent else None)
         tabs={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         ticket=db.execute("SELECT digest,armed,expires,claimed FROM normal_ui_ticket WHERE batch=?",(batch_id,)).fetchone() if "normal_ui_ticket" in tabs else None
         grant=db.execute("SELECT revoked_at FROM normal_ui_recoverable WHERE batch=? AND digest=?",(batch_id,ticket["digest"])).fetchone() if ticket and "normal_ui_recoverable" in tabs else None
+        if grant is not None and grant["revoked_at"] is None:
+            cfg=config.get(RECOVERABLE_DISPATCH)
+            try:
+                req=json.loads(intent[0]) if intent else {}
+                route_ok=(isinstance(cfg,dict) and cfg.get("enabled") is True and cfg.get("origin_url")==origin
+                    and set(n["workspace"] for n in req["nodes"])<=set(cfg.get("workspaces",[]))
+                    and req.get("adapter") in cfg.get("adapters",[]))
+            except (ValueError,TypeError,KeyError):route_ok=False
+            if not route_ok:grant={"revoked_at":now}
         trace=[]
         if ticket and "normal_ui_trace" in tabs:
             for r in db.execute("SELECT phase,transport,first_at,last_at,count FROM normal_ui_trace WHERE batch=? AND digest=? ORDER BY last_at",(batch_id,ticket["digest"])):
@@ -134,6 +170,8 @@ def delivery_status(config,ledger,batch_id,origin_url,now=None):
             state="OTHER_ROUTE_OR_HOLD"
         elif ticket is None:
             state="NOT_ARMED"
+        elif grant is not None and grant["revoked_at"] is not None:
+            state="RECOVERY_REVOKED"
         elif phases.intersection({"HOST_ERROR","CLAIM_UNCERTAIN","HOST_CALL_EXCEPTION","HOST_PROMISE_REJECTED","HOST_RESPONSE_ERROR"}):
             state="DELIVERY_UNCERTAIN"
         elif "HOST_RETURNED" in phases:
@@ -144,8 +182,7 @@ def delivery_status(config,ledger,batch_id,origin_url,now=None):
             state="SEND_ATTEMPT_NOT_REVIEWED"
         elif ticket["claimed"] is not None:
             state="CLAIMED_NOT_REVIEWED"
-        elif grant is not None and grant["revoked_at"] is not None:
-            state="RECOVERY_REVOKED"
+
         elif grant is not None and now>=ticket["expires"]:
             state="RECOVERABLE_WAITING_FOR_WIDGET"
         elif "TEARDOWN" in phases:

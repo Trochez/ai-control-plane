@@ -1,5 +1,8 @@
 # ACP v0.0.1-beta.1 — MVP distribution
 
+**Background worker candidate:** see [Windows startup, migration, rollback and acceptance](BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
+
+
 [Español](BETA_ES.md) | [Operations](OPERATIONS_EN.md)
 
 The distribution tag is independent of the existing runtime versions: Windows bridge/worker 2.4.8-rc1, WSL gateway 1.1.0-rc3, qualified combined catalog 65. No runtime database migration or new MCP tools in this beta. MCP Events is experimental and not a normal-chat dependency.

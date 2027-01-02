@@ -1,5 +1,10 @@
 # AI Control Plane — MCP bridge, durable CLI agents and normal ChatGPT
 
+Migration gate: the source-only coordinator rejects `-Apply` until the installation-specific payload, launcher profile/hash, rollback, and Windows acceptance are certified. See [migration notes](ai-control-plane-mcp/docs/MIGRATION_EN.md). A synchronous `run_command` timeout is distinct from asynchronous job lifecycle.
+
+**Background worker candidate:** see [Windows startup, migration, rollback and acceptance](ai-control-plane-mcp/docs/BACKGROUND_WORKER_EN.md). Do not declare parity without CI and live tests; OneShot includes `-VisibleConsoles` for explicit troubleshooting.
+
+
 **Distribution: v0.0.1-beta.1** — [Beta profiles and OneShot](ai-control-plane-mcp/docs/BETA_EN.md).
 
 [Current release / operations](ai-control-plane-mcp/docs/OPERATIONS_EN.md)
@@ -162,20 +167,22 @@ In an eligible ChatGPT workspace create/connect the custom MCP plugin using that
 
 ## 4. Daily startup OneShot, health and CLI selection
 
+Select your real tunnel profile and configured loopback provider port (20128 is an example). The daily launcher verifies the actual gateway RPC, worker guardian and tunnel identity; `DAILY_LOCAL_READY=PASS` is local only and `DAILY_START_READY=PENDING_REMOTE` requires real MCP client acceptance. See the operations guide for `-Action Check -DailyStart`.
+
 For the existing verified 65-tool elevated installation, run this from **local interactive Administrator PowerShell**, only if startup is needed. Do not launch duplicate workers or tunnels. Start the local model provider separately if needed.
 
 ```powershell
 # Existing verified 65-tool installation / Instalación existente verificada de 65 herramientas:
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile' -ProviderPort 20128
 ```
 
 Prefer ordinary OS privileges when feasible. The standard command below lets the launcher validate a recognized discovered count. Use `-ExpectedTools` only for your known configuration; a newly installed core may have 49, not 65. The launcher does not set up Windows automatic login or closed-chat wakeup. Recoverable active-view delivery resumes when the original component is restored.
 
 ```powershell
 # Standard privileges / privilegios normales; use actual discovery count.
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test -TunnelProfile 'existing-profile'
 # Optional local provider port / puerto opcional del proveedor local:
-# & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test -ProviderPort 20128
+# & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -Workspace test -TunnelProfile 'existing-profile' -ProviderPort 20128
 ```
 
 ```powershell
@@ -204,7 +211,7 @@ Local worker health and `MCP_DISCOVERY_PASS` can succeed even when the tunnel ru
 
 ```powershell
 # Only for a previously verified 65-tool installation; otherwise use your actual count.
-& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated
+& "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile' -ProviderPort 20128
 
 # Reuse a different existing profile without changing its tunnel ID:
 # & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\Start-ACP-OneShot.ps1" -ExpectedTools 65 -Elevated -TunnelProfile 'existing-profile'
@@ -239,7 +246,7 @@ Run OneShot with the registered profile (replace `mi-perfil`):
 
 If the installed launcher is outdated, update it through the reviewed procedure; persistence does not prove remote connectivity. Verify `tunnel-client doctor`, `server_info` and `agent_info`.
 
-`-TunnelProfile pax-nvidia` remains the backward-compatible default **only**. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. If a tunnel is already active, its profile and connectivity remain unverified; confirm with `tunnel-client doctor`, `server_info`, and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
+The tunnel profile must be supplied explicitly; there is no default. Select the profile already associated with the correct tunnel ID; do not recreate a working tunnel, change its ID, or duplicate a running client. The launcher checks the selected profile file but does not establish a remote handshake. An already active tunnel must match the selected run profile; a mismatched or unidentified tunnel is never stopped automatically. Confirm remote connectivity separately with `server_info` and `agent_info`. Installing a GitHub change does not automatically replace the running copy in `%LOCALAPPDATA%\ACP-CLI-Autonomy-v2`; use the reviewed updater after draining work.
 
 ## 5. Monitor OneShot and resource policy
 

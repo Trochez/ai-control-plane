@@ -1,5 +1,7 @@
 # Current release / Versión actual — 2026-12-19
 
+Migration status: `Migrate-ACP-Coordinator.ps1` is source-check-only and rejects `-Apply`. See `../docs/MIGRATION_EN.md` and `../docs/MIGRATION_ES.md`.
+
 [English](../docs/OPERATIONS_EN.md) | [Español](../docs/OPERATIONS_ES.md)
 
 **2.4.8-rc1 / 65-tool qualified local configuration.** Older examples below are historical; use current operations guide and root README for daily startup and update. / Los ejemplos antiguos de abajo son históricos; usa la guía actual de operación y README principal.
@@ -15,6 +17,8 @@ The feature branch implements local-only persistent, bounded (1–720 h), revoca
 **Actualización:** run `Update-ACP-Research.ps1` from this directory on an installed Windows bridge, with the worker stopped; it runs `test_bridge`, `test_research_policy` and compilation before updating, saves backup, retains config, credentials, provider and tunnel settings, and does not restart any service automatically. Activate/revoke a workspace with the interactive local `bridge.py --config ... grant-research --workspace alias --operations read write --hours 24` / `revoke-research --workspace alias` commands. Never put grant activation behind an MCP tool. After restart perform full live acceptance; unit tests are not evidence of end-to-end operation.
 
 **Acceptance blockers:** real restricted Python execution, real restricted Binance download, policy isolation against same-user Pax, local Windows restart persistence and live MCP/Pax Bot_trading acceptance all remain unverified/unimplemented. Do not claim zero manual approvals for legacy commands.
+
+**Migration status:** `Migrate-ACP-Coordinator.ps1` only performs source/static preflight and refuses `-Apply`. No installation-specific payload or live runtime migration is certified. See `../docs/MIGRATION_EN.md` and `../docs/MIGRATION_ES.md`.
 
 
 Candidate extension of the original ACP MCP. The MCP client and the CLI executor are independent. Any stdio MCP client may connect; the worker uses local command templates, not a hardcoded model or provider. The original 24 tools and all their approval checks are forwarded unchanged. Six additional tools use a separate, explicitly enabled local workspace policy: agent_info, agent_submit, agent_status, agent_result, agent_list_jobs, agent_cancel_queued. A one-time local activation is required. No remote call can change the policy or auto-approve a legacy command.
@@ -33,9 +37,9 @@ The install checks the legacy WSL MCP and runs unit tests plus stdio tool discov
 
 Stop only the existing tunnel client with Ctrl+C in its original terminal, then run:
 
-    & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\start-tunnel.ps1"
+    & "$env:LOCALAPPDATA\ACP-CLI-Autonomy-v2\start-tunnel.ps1" -TunnelProfile 'existing-profile'
 
-Refresh the existing ChatGPT plugin tools. Expect 35 tools (24 base + 6 agent + 5 research). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile pax-nvidia. No original profile is overwritten.
+Refresh the existing ChatGPT plugin tools. Expect 35 tools (24 base + 6 agent + 5 research). Rollback: stop the new worker/tunnel and run the original tunnel-client run --profile <original-profile>. No original profile is overwritten.
 
 ## Adapter and client configuration / Configuración
 
@@ -52,3 +56,12 @@ A workspace path is not an operating-system sandbox. The local agent can use its
 ## Qualification
 
 python -m unittest -v test_bridge exercises queue, real local mock subprocess, adapter rendering, synthetic Codex JSONL, session mapping, recovery and discovery composition. No live model or Windows claims are made by these tests. Live acceptance: agent_info reports worker alive; submit a unique nonce, poll terminal status, resume the same session without resending nonce, verify idempotency, then repeat for Codex if configured. Test both MCP clients independently. A successful discovery is not evidence of inference or actual session continuity.
+
+
+## Operational migration coordinator (PR15)
+
+`Migrate-ACP-Coordinator.ps1` is a Windows PowerShell 5.1 migration entry point. The default mode is read-only. Supply reviewed SHA-256 values for the installed `config.json`, SQLite database, and source manifest, plus the exact configured tunnel profile. `-Apply` checks identity again, verifies every payload file against the manifest, rejects any queued/running job or reservation, fences the named scheduled worker tasks, takes a SQLite online backup, and verifies queue/outbox/grant snapshots before and after payload deployment. The live database and configuration are not rewritten. A deployment failure restores changed payload files and task definitions; incomplete rollback leaves task admission fenced and reports the backup path. `-Accept -AcceptanceToken ACCEPT_ACP_65` is a separate post-deployment check and does not claim runtime readiness. Never use this against a live installation without a separately approved maintenance window and exact identity hashes.
+
+## Coordinador de migración operativo (PR15)
+
+`Migrate-ACP-Coordinator.ps1` es el punto de entrada para Windows PowerShell 5.1. El modo predeterminado es de solo lectura. Indique los SHA-256 revisados de `config.json`, la base SQLite y el manifiesto, además del perfil de túnel configurado exacto. `-Apply` vuelve a verificar la identidad, valida cada archivo del payload contra el manifiesto, rechaza trabajos en cola/en ejecución o reservas, cerca las tareas programadas indicadas, crea una copia SQLite en línea y compara las instantáneas de trabajos/outbox/permisos antes y después del despliegue. No modifica la base activa ni la configuración. Si falla el despliegue, restaura los archivos y definiciones de tareas modificados; ante rollback incompleto mantiene cercada la admisión e informa la ruta del respaldo. `-Accept -AcceptanceToken ACCEPT_ACP_65` es una comprobación posterior separada y no declara disponibilidad runtime. No ejecutar contra una instalación activa sin ventana de mantenimiento aprobada e hashes exactos de identidad.

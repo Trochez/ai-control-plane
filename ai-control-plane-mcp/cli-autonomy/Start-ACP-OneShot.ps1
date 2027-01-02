@@ -12,17 +12,25 @@ param(
     [string]$ForgePath = '',
     [switch]$RequireResearchGrant,
     [switch]$Elevated,
-    [ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile = 'pax-nvidia',
-    [switch]$NonInteractive
+    [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_-]{1,80}$')][string]$TunnelProfile,
+    [switch]$NonInteractive,
+    [switch]$VisibleConsoles
 )
 $ErrorActionPreference = 'Stop'
 $Base = Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'
 $Bridge = Join-Path $Base 'bridge.py'
 $Cfg = Join-Path $Base 'config.json'
+$TunnelProfileState = Join-Path $Base 'tunnel-profile.json'
+$TunnelProfileHelper = Join-Path $Base 'ACP-TunnelProfile.ps1'
 $Profile = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($TunnelProfile + '.yaml')
-$Worker = Join-Path $Base 'start-worker.ps1'
+
+$Worker = Join-Path $Base 'Watch-ACP-Worker.ps1'
+$Background = Join-Path $Base 'Launch-ACP-Background.vbs'
+$TunnelBackground = Join-Path $Base 'Start-ACP-TunnelBackground.ps1'
 $Tunnel = Join-Path $Base 'start-tunnel.ps1'
 $Probe = Join-Path $Base 'probe.py'
+$DailyHealth = Join-Path $Base 'ACP-DailyHealth.ps1'
+. $DailyHealth
 
 function Get-Doctor {
     $lines = @(& $Python $Bridge --config $Cfg doctor)
@@ -44,16 +52,26 @@ function Start-Console([string]$File, [string[]]$ExtraArgs=@()) {
     foreach ($arg in $ExtraArgs) { $arguments += ' "' + $arg.Replace('"','') + '"' }
     Start-Process -FilePath $shell -ArgumentList $arguments -WorkingDirectory $Base
 }
+function Start-ACPBackground([ValidateSet('worker','tunnel')][string]$Mode) {
+    $arguments = '//B //Nologo "' + $Background + '" ' + $Mode
+    if ($Mode -eq 'tunnel') { $arguments += ' ' + $TunnelProfile }
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\wscript.exe') -ArgumentList $arguments -WorkingDirectory $Base
+}
 function Get-Tunnels {
     Get-Process -Name tunnel-client -ErrorAction SilentlyContinue
 }
 $promptedRuntimeKey = $false
 try {
-    foreach ($f in @($Bridge,$Cfg,$Profile,$Worker,$Tunnel,$Probe)) {
+    foreach ($f in @($Bridge,$Cfg,$Worker,$Tunnel,$Probe,$Background,$TunnelBackground,$TunnelProfileHelper)) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing: $f" }
     }
-    $Python = (Get-Command python.exe -ErrorAction Stop).Source
+    $pin = Join-Path $Base 'worker-python.path'
+    $Python = if (Test-Path -LiteralPath $pin) { (Get-Content -LiteralPath $pin -Raw).Trim() } else { (Get-Command python.exe -ErrorAction Stop).Source }
+    if (!(Test-Path -LiteralPath $pin -PathType Leaf)) { throw 'Worker Python pin missing; use the reviewed updater.' }
+    if (!(Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'Configured worker Python executable is missing.' }
     $null = Get-Command tunnel-client.exe -ErrorAction Stop
+    $identity = Get-ACPTunnelIdentity $TunnelProfile
+    if ($identity.Count -gt 0 -and !$identity.Match) { throw 'Existing tunnel profile or identity differs; do not restart it automatically. Explicitly select the actual profile or review locally.' }
     # Register new executables only when the worker and gateway are stopped.
     $bridgeProcesses=@(Get-CimInstance Win32_Process | Where-Object {
         $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -and
@@ -123,6 +141,9 @@ try {
         }
     }
     if (-not $config.workspaces.PSObject.Properties[$Workspace]) { throw "Workspace not registered: $Workspace" }
+    . $TunnelProfileHelper
+    $null = Save-ACPTunnelProfileState $Base $TunnelProfile $Profile
+    Write-Host "TUNNEL_PROFILE_SAVED=$TunnelProfileState"
     if ($TempDir) {
         New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
         $env:TEMP=$TempDir; $env:TMP=$TempDir
@@ -131,11 +152,12 @@ try {
     $env:PYTHONIOENCODING = 'utf-8'
     & $Python -c "import sys,locale; assert sys.version_info >= (3,11); assert sys.flags.utf8_mode == 1; assert sys.stdout.encoding.lower() == 'utf-8'; print('UTF8=PASS',chr(0x2705))"
     if ($LASTEXITCODE -ne 0) { throw 'Python UTF-8 check failed.' }
-    $discovery = @(& $Python $Probe $Cfg)
-    $discovery | Write-Output
-    $probeExit = $LASTEXITCODE
+    $discoveryResult = Invoke-ACPProbe $Python @($Probe,$Cfg) $StartupTimeoutSeconds
+    $discovery = @($discoveryResult.Lines)
+    $discovery | Where-Object { $_ -match '^(MCP_DISCOVERY_PASS:|GATEWAY_RPC=PASS)' } | Write-Output
+    $probeExit = $discoveryResult.Code
     $expectedLine = 'MCP_DISCOVERY_PASS: ' + $ExpectedTools
-    if ($probeExit -ne 0 -or ($ExpectedTools -gt 0 -and $discovery -notcontains $expectedLine)) {
+    if ($probeExit -ne 0 -or $discovery -notcontains 'GATEWAY_RPC=PASS' -or ($ExpectedTools -gt 0 -and $discovery -notcontains $expectedLine)) {
         throw "MCP discovery failed: expected $ExpectedTools tools"
     }
     if ($selection.available_adapters -notcontains $selection.default_adapter) {Write-Warning 'Active CLI unavailable; new tasks will route to an available fallback.'}
@@ -185,7 +207,7 @@ try {
         if ($doctor.worker_alive -eq $true) {Write-Host 'WORKER_STALE_HEARTBEAT=IGNORED'}
         # Do not give the new worker the tunnel credential.
         Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
-        try { Start-Console $Worker } finally { $env:CONTROL_PLANE_API_KEY = $key }
+        try { if ($VisibleConsoles) { Start-Console $Worker } else { Start-ACPBackground worker } } finally { $env:CONTROL_PLANE_API_KEY = $key }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
         # PID and creation time are independently verified by the new doctor.
         $ready=$false
@@ -194,30 +216,54 @@ try {
             $ready=$ps.Count -eq 1 -and $doctor.worker_alive -eq $true -and $doctor.worker_identity.verified -eq $true -and $doctor.worker_identity.pid -eq $ps[0].ProcessId
             if ($Elevated) {$ready=$ready -and $doctor.worker_identity.elevated -eq $true}
         } until ($ready -or (Get-Date) -ge $deadline)
-        if (-not $ready) {throw 'Fresh worker identity, heartbeat or elevation missing; inspect its terminal.'}
+        if (-not $ready) {throw 'Fresh worker identity, heartbeat or elevation missing; inspect ACP state logs (or the explicitly requested console).'}
         Write-Host 'WORKER=PASS'
     }
     $env:CONTROL_PLANE_API_KEY = $key
     Remove-Variable key -ErrorAction SilentlyContinue
-    if (@(Get-Tunnels).Count -gt 0) {
-        Write-Host 'TUNNEL=ALREADY_ACTIVE (profile and connectivity not verified)'
+    $tunnels = @(Get-Tunnels)
+    if ($tunnels.Count -gt 1) { throw 'Multiple tunnel clients; inspect locally.' }
+    if ($tunnels.Count -eq 1) {
+        Write-Host 'TUNNEL=ALREADY_ACTIVE (selected profile verified; remote connectivity not verified)'
     } else {
-        Start-Console $Tunnel -ExtraArgs @('-TunnelProfile', $TunnelProfile)
+        if ($VisibleConsoles) { Start-Console $Tunnel -ExtraArgs @('-TunnelProfile', $TunnelProfile) } else { Start-ACPBackground tunnel }
         $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
-        do { Start-Sleep -Seconds 1 } until (@(Get-Tunnels).Count -gt 0 -or (Get-Date) -ge $deadline)
-        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel process missing; inspect its terminal.' }
-        Start-Sleep -Seconds 2
-        if (@(Get-Tunnels).Count -eq 0) { throw 'Tunnel exited; inspect its terminal.' }
-        Write-Host 'TUNNEL_PROCESS=PASS (not a remote handshake)'
+        $stableId = 0
+        $stableSince = Get-Date
+        $ready = $false
+        do {
+            Start-Sleep -Seconds 1
+            $currentTunnel = Get-ACPTunnelIdentity $TunnelProfile
+            if ($currentTunnel.Count -gt 1) { throw 'Multiple tunnel clients; inspect locally.' }
+            # A transient doctor process is not a running tunnel.
+            if (!$currentTunnel.Match) { $stableId = 0; continue }
+            if ($currentTunnel.ProcessId -ne $stableId) {
+                $stableId = $currentTunnel.ProcessId
+                $stableSince = Get-Date
+            } else {
+                $ready = ((Get-Date) - $stableSince).TotalSeconds -ge 5
+            }
+        } until ($ready -or (Get-Date) -ge $deadline)
+        if (-not $ready) { throw 'No stable tunnel process; inspect tunnel-background.out.log and tunnel-background.err.log (or the explicitly requested console).' }
+        Write-Host 'TUNNEL_PROCESS=PASS (same PID for 5 seconds; not a remote handshake)'
     }
     $doctor = Get-Doctor
     if ($doctor.worker_alive -ne $true -or $doctor.worker_identity.verified -ne $true -or @(Get-WorkerProcesses).Count -ne 1 -or $doctor.blocked_workspaces -contains $Workspace -or ($Elevated -and $doctor.worker_identity.elevated -ne $true)) { throw 'Final worker check failed.' }
+    $tunnelIdentity = Get-ACPTunnelIdentity $TunnelProfile
+    if (!$tunnelIdentity.Match) { throw 'Final tunnel identity or selected profile check failed.' }
+    Write-Host 'TUNNEL_PROFILE=PASS'
+    $guardianCount = Get-ACPGuardianCount $Base
+    if ($guardianCount -ne 1) { throw 'Expected exactly one ACP worker guardian; review locally without duplicating or stopping active work.' }
+    Write-Host 'GUARDIAN=PASS'
     $doctor | ConvertTo-Json -Compress -Depth 6
     Write-Host 'LOCAL_READY=PASS'
+    if ($ProviderPort -gt 0 -and $ExpectedTools -eq 65 -and @($doctor.blocked_workspaces).Count -eq 0 -and $doctor.default_adapter -eq 'forge' -and $doctor.available_adapters -contains 'forge') { Write-Host 'DAILY_LOCAL_READY=PASS' } else { Write-Host 'DAILY_LOCAL_READY=PENDING (explicit provider TCP, Forge, unblocked workspaces and 65-tool inventory required for this profile)' }
+    Write-Host 'DAILY_START_READY=PENDING_REMOTE (live chat verification required; no durable recovery certification implied)'
     Write-Host 'WSL_SANDBOX_ACCEPTANCE=NOT_TESTED_BY_LAUNCHER'
     Write-Host 'REMOTE_ACCEPTANCE=PENDING: call server_info, agent_info, list_roots, agent_list_jobs and perform a read-only fresh-session test.'
 } catch {
     Write-Host "LOCAL_READY=NO_GO: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host 'DAILY_LOCAL_READY=FAIL'
     exit 1
 } finally {
     if ($promptedRuntimeKey) { Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue }

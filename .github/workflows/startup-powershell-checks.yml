@@ -3,19 +3,20 @@ name: Startup PowerShell checks
 on:
   pull_request:
     paths:
-      - 'ai-control-plane-mcp/cli-autonomy/Start-ACP-OneShot.ps1'
-      - 'ai-control-plane-mcp/cli-autonomy/Start-ACP-Beta-OneShot.ps1'
-      - 'ai-control-plane-mcp/cli-autonomy/start-tunnel.ps1'
+      - 'ai-control-plane-mcp/cli-autonomy/**'
+      - 'ai-control-plane-mcp/installed-source-manifest.json'
       - 'README.md'
       - 'README.es.md'
       - 'ai-control-plane-mcp/docs/OPERATIONS_EN.md'
       - 'ai-control-plane-mcp/docs/OPERATIONS_ES.md'
+      - 'ai-control-plane-mcp/acp_mcp/store.py'
+      - 'ai-control-plane-mcp/tests/test_gateway.py'
+      - 'ai-control-plane-mcp/tests/test_store_connections.py'
       - '.github/workflows/startup-powershell-checks.yml'
   push:
     paths:
-      - 'ai-control-plane-mcp/cli-autonomy/Start-ACP-OneShot.ps1'
-      - 'ai-control-plane-mcp/cli-autonomy/Start-ACP-Beta-OneShot.ps1'
-      - 'ai-control-plane-mcp/cli-autonomy/start-tunnel.ps1'
+      - 'ai-control-plane-mcp/cli-autonomy/**'
+      - 'ai-control-plane-mcp/installed-source-manifest.json'
       - '.github/workflows/startup-powershell-checks.yml'
 
 permissions:
@@ -31,7 +32,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $root = 'ai-control-plane-mcp/cli-autonomy'
-          foreach ($name in @('Start-ACP-OneShot.ps1','Start-ACP-Beta-OneShot.ps1','start-tunnel.ps1')) {
+          foreach ($name in @('Start-ACP-OneShot.ps1','Start-ACP-Beta-OneShot.ps1','start-tunnel.ps1','Watch-ACP-Worker.ps1','ACP-WorkerTask.ps1','Start-ACP-TunnelBackground.ps1','ACP-DailyHealth.ps1','Test-ACP-DailyStart.ps1','install.ps1','Update-ACP-OneShot.ps1')) {
             $tokens = $null
             $parseErrors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $name), [ref]$tokens, [ref]$parseErrors)
@@ -43,7 +44,7 @@ jobs:
           if ($launcher -notmatch "Read-Host 'Tunnel runtime API key' -AsSecureString") { throw 'Secure prompt missing' }
           if ($launcher -notmatch 'IsInputRedirected' -or $launcher -notmatch '\$NonInteractive') { throw 'Unattended fail-closed guard missing' }
           if ($launcher -notmatch 'ZeroFreeBSTR') { throw 'Secure-string cleanup missing' }
-          if ($launcher -notmatch 'Start-Console \$Tunnel -ExtraArgs') { throw 'Tunnel profile forwarding missing' }
+          if ($launcher -notmatch 'Start-ACPBackground tunnel' -or $launcher -notmatch 'Start-Console \$Tunnel -ExtraArgs') { throw 'Tunnel profile forwarding missing' }
           if ($launcher -notmatch 'promptedRuntimeKey') { throw 'Temporary environment cleanup missing' }
           if ($tunnel -notmatch 'doctor --profile \$TunnelProfile' -or $tunnel -notmatch 'run --profile \$TunnelProfile') { throw 'Tunnel profile wiring missing' }
           if ($beta -notmatch 'TunnelProfile=\$TunnelProfile' -or $beta -notmatch 'NonInteractive=\$NonInteractive') { throw 'Beta forwarding missing' }
@@ -51,3 +52,24 @@ jobs:
             if (-not (Select-String -Path $doc -SimpleMatch 'Tunnel runtime key missing' -Quiet)) { throw "Missing troubleshooting in $doc" }
           }
           Write-Host 'STARTUP_SYNTAX_AND_CONTRACT=PASS'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check payload hashes and exercise actual Windows subprocesses
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install psutil
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
+          python ai-control-plane-mcp/cli-autonomy/update_migration_manifest.py --check
+          if ($LASTEXITCODE -ne 0) { throw 'Git-normalized manifest verification failed' }
+          Push-Location ai-control-plane-mcp/cli-autonomy
+          try {
+            python -m unittest -v test_bridge test_research_policy test_multicli test_background test_daily_start_gate test_migration_coordinator test_process_fence
+            if ($LASTEXITCODE -ne 0) { throw 'Windows background fixture/regression failed' }
+          } finally { Pop-Location }
+
+      - name: Check ACP SQLite connection closure
+        working-directory: ai-control-plane-mcp
+        run: python -m unittest -v tests.test_store_connections

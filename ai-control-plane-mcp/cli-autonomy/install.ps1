@@ -9,16 +9,26 @@ param(
  [switch]$InstallDependencies,
  [switch]$EnableRecoverableBatches,
  [string[]]$ChatUrls=@(),
- [switch]$EnableAutonomousAgents
+ [switch]$EnableAutonomousAgents,
+ [switch]$EnableWorkerAutostart,
+ [switch]$ElevatedWorkerAutostart
 )
 $ErrorActionPreference='Stop'
 # Fail before any installation changes if a shipped PowerShell script is malformed.
-foreach ($name in @('install.ps1','Update-ACP-OneShot.ps1','Start-ACP-OneShot.ps1','start-worker.ps1','start-tunnel.ps1')) {
+foreach ($name in @('install.ps1','Update-ACP-OneShot.ps1','Start-ACP-OneShot.ps1','start-worker.ps1','start-tunnel.ps1','Watch-ACP-Worker.ps1','ACP-WorkerTask.ps1','Start-ACP-TunnelBackground.ps1')) {
     $tokens = $null
     $parseErrors = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $name), [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors.Count -gt 0) { throw ($name + ': ' + ($parseErrors -join '; ')) }
 }
+if ($ElevatedWorkerAutostart -and !$EnableWorkerAutostart) { throw '-ElevatedWorkerAutostart requires -EnableWorkerAutostart.' }
+if ($ElevatedWorkerAutostart) {
+ $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+ $principal=New-Object Security.Principal.WindowsPrincipal($identity)
+ if(!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Elevated worker autostart requires local Administrator PowerShell.'}
+}
+. (Join-Path $PSScriptRoot 'ACP-WorkerTask.ps1')
+if ($EnableWorkerAutostart -and @(Get-ACPWorkerTasks).Count -gt 0) { throw 'Existing ACP task; inspect or migrate via updater.' }
 Write-Host 'POWERSHELL_PREFLIGHT=PASS'
 $env:PYTHONUTF8='1'
 $env:PYTHONIOENCODING='utf-8'
@@ -63,7 +73,8 @@ if($LASTEXITCODE -ne 0){throw 'Legacy MCP selfcheck failed'}
 Push-Location $PSScriptRoot
 try{& $Py -m unittest -v test_bridge test_research_policy test_multicli; if($LASTEXITCODE -ne 0){throw 'Tests failed'}}finally{Pop-Location}
 New-Item -ItemType Directory -Force -Path $Base | Out-Null
-foreach($f in (Get-ChildItem -LiteralPath $PSScriptRoot -File | Where-Object {$_.Extension -in '.py','.ps1','.html','.md' -and $_.Name -notlike 'install.ps1'})){Copy-Item -LiteralPath $f.FullName -Destination $Base -Force}
+foreach($f in (Get-ChildItem -LiteralPath $PSScriptRoot -File | Where-Object {$_.Extension -in '.py','.ps1','.html','.md','.vbs' -and $_.Name -notlike 'install.ps1'})){Copy-Item -LiteralPath $f.FullName -Destination $Base -Force}
+$Py | Set-Content -LiteralPath (Join-Path $Base 'worker-python.path') -Encoding UTF8
 $Roots=@{};$Roots[$Alias]=$Root
 $Config=@{enabled=$true;workers=$Workers;timeout_seconds=$TimeoutSeconds;state_dir=(Join-Path $Base 'state');workspaces=$Roots;adapters=$Adapters;default_adapter=$DefaultAdapter;legacy_argv=@($Wsl,'-d','Ubuntu','-u','acpmcp','--exec','/opt/acp-mcp/ai-control-plane-mcp/bin/acp-mcp','serve','stdio')}
 $Config.preferred_adapter=$DefaultAdapter
@@ -75,4 +86,8 @@ if($EnableRecoverableBatches){
 $Config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $Cfg -Encoding UTF8
 & $Py (Join-Path $Base 'probe.py') $Cfg
 if($LASTEXITCODE -ne 0){Remove-Item -LiteralPath $Cfg;throw 'Discovery failed; policy disabled'}
+if ($EnableWorkerAutostart) {
+ try { Register-ACPWorkerAutostart -Base $Base -Elevated:$ElevatedWorkerAutostart }
+ catch { Remove-Item -LiteralPath $Cfg -Force; throw }
+}
 Write-Host "INSTALL_PASS: $Base"
