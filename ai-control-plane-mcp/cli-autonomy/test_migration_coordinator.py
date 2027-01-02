@@ -1,4 +1,3 @@
-import json
 import os
 import subprocess
 import tempfile
@@ -18,12 +17,25 @@ class OperationalMigratorTests(unittest.TestCase):
         self.assertIn("'ACCEPT_ACP_65'", source)
         self.assertNotIn('Apply is disabled', source)
 
+    def test_probe_apply_block_is_implemented_and_fails_closed(self):
+        source = SCRIPT.read_text(encoding='utf-8')
+        self.assertIn('[switch]$ProbeApplyBlock', source)
+        self.assertIn("if($ProbeApplyBlock){", source)
+        self.assertIn("Write-Output 'APPLY_BLOCK=PASS'", source)
+        if os.name == 'nt':
+            result = subprocess.check_output(
+                ['powershell.exe', '-NoProfile', '-File', str(SCRIPT), '-ProbeApplyBlock'],
+                text=True,
+            )
+            self.assertIn('APPLY_BLOCK=PASS', result)
+
     @unittest.skipUnless(os.name == 'nt', 'requires Windows PowerShell 5.1')
     def test_isolated_sqlite_preflight_and_backup(self):
         result = subprocess.check_output(
             ['powershell.exe', '-NoProfile', '-File', str(SCRIPT), '-SelfTest'],
             text=True,
         )
+        self.assertTrue(result.strip(), 'Self-test produced no output')
         self.assertIn('SELFTEST_PASS', result)
 
     def test_apply_does_not_run_on_invocation_without_switch(self):
