@@ -83,9 +83,9 @@ function Assert-TunnelIdentity([string]$ExpectedProfile) {
     $tunnel = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
     if ($tunnel.Count -ne 1) { throw 'Expected exactly one tunnel-client process.' }
     $line = [string]$tunnel[0].CommandLine
-    $matches = [regex]::Matches($line,'(?i)(?:^|\s)--profile(?:\s+|=)(?:"([^"]+)"|([^\s"]+))(?=\s|$)')
-    if ($matches.Count -ne 1 -or $line -notmatch '(?i)(?:^|\s)run(?:\s|$)') { throw 'Tunnel process command identity is ambiguous.' }
-    $profile = if ($matches[0].Groups[1].Success) { $matches[0].Groups[1].Value } else { $matches[0].Groups[2].Value }
+    $profileMatches = [regex]::Matches($line,'(?i)(?:^|\s)--profile(?:\s+|=)(?:"([^"]+)"|([^\s"]+))(?=\s|$)')
+    if ($profileMatches.Count -ne 1 -or $line -notmatch '(?i)(?:^|\s)run(?:\s|$)') { throw 'Tunnel process command identity is ambiguous.' }
+    $profile = if ($profileMatches[0].Groups[1].Success) { $profileMatches[0].Groups[1].Value } else { $profileMatches[0].Groups[2].Value }
     if ($profile -cne $ExpectedProfile) { throw 'Tunnel process profile mismatch.' }
 }
 
