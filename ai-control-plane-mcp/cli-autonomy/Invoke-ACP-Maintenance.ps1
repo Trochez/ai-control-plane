@@ -112,13 +112,19 @@ try {
             $disabledByUs += @($task)
         }
     }
-    foreach ($gateway in @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)' })) {
+    foreach ($gateway in @(Get-ProcessInventory $root | Where-Object {
+        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)'
+    })) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($gateway.ProcessId)" -ErrorAction SilentlyContinue
         if (-not $current -or [string]$current.CommandLine -cne [string]$gateway.CommandLine) { throw "Gateway identity changed before admission close: $($gateway.ProcessId)" }
         Stop-Process -Id ([int]$gateway.ProcessId) -Force -ErrorAction Stop
         $closed = Get-CimInstance Win32_Process -Filter "ProcessId=$($gateway.ProcessId)" -ErrorAction SilentlyContinue
         if ($closed) { throw "Gateway remained after admission close: $($gateway.ProcessId)" }
     }
+    $remainingGateways = @(Get-ProcessInventory $root | Where-Object {
+        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)'
+    })
+    if ($remainingGateways.Count) { throw 'Gateway admission close could not be verified.' }
     $pendingPrimary = Get-Snapshot $db
     $pendingBatch = Get-Snapshot $batchDb
     $deadline = (Get-Date).AddSeconds($IdleTimeoutSeconds)
@@ -170,13 +176,16 @@ try {
             catch { $restoreErrors += $_ }
         }
     }
-    if ($restoreErrors.Count) { $restartFailure = 'Task restoration failed: ' + (($restoreErrors | ForEach-Object { $_.Exception.Message }) -join '; ') }
-    try {
-        $oneShot = Join-Path $root 'Start-ACP-OneShot.ps1'
-        if (-not (Test-Path -LiteralPath $oneShot -PathType Leaf)) { throw "Installed OneShot absent: $oneShot" }
-        & $oneShot -CLI forge -TunnelProfile $ExpectedProfile -Elevated
-        if ($LASTEXITCODE -ne 0) { throw "Installed OneShot exited with code $LASTEXITCODE" }
-    } catch { if ($restartFailure) { $restartFailure += '; ' }; $restartFailure += $_.Exception.Message }
+    if ($restoreErrors.Count) {
+        $restartFailure = 'Task restoration failed: ' + (($restoreErrors | ForEach-Object { $_.Exception.Message }) -join '; ')
+    } else {
+        try {
+            $oneShot = Join-Path $root 'Start-ACP-OneShot.ps1'
+            if (-not (Test-Path -LiteralPath $oneShot -PathType Leaf)) { throw "Installed OneShot absent: $oneShot" }
+            & $oneShot -CLI forge -TunnelProfile $ExpectedProfile -Elevated
+            if ($LASTEXITCODE -ne 0) { throw "Installed OneShot exited with code $LASTEXITCODE" }
+        } catch { $restartFailure = $_.Exception.Message }
+    }
 }
 if ($primaryFailure) { if ($restartFailure) { throw "Maintenance failed: $($primaryFailure.Exception.Message); recovery/restart failed: $restartFailure" }; throw $primaryFailure }
 if ($restartFailure) { throw "Maintenance completed but recovery/restart failed: $restartFailure" }
