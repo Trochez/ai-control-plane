@@ -119,7 +119,7 @@
     "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "8b0e4e717f789d81c8f9e9ddaac4ac78faea17a8a461bc0be96120513bf63eb2",
     "ai-control-plane-mcp/cli-autonomy/Deploy-ACP-Operator.ps1": "d3dc822cbe23aca1bcac73361480367c7220d6a51c85700385561e752730e273",
     "ai-control-plane-mcp/cli-autonomy/Migrate-ACP-Coordinator.ps1": "272667885d5750d30643ec7e51b9a09e5090ef469dd84288f61369e463968eba",
-    "ai-control-plane-mcp/cli-autonomy/Invoke-ACP-Maintenance.ps1": "564454d83c7dfa96a3a449d73ac5d10ade6d6ffeda01f1584e564d16de38f5c9"
+    "ai-control-plane-mcp/cli-autonomy/Invoke-ACP-Maintenance.ps1": "3394eea8d8aa297a577ab667abd0ff4bffba5c8f1340e89cfdb60574b4214218"
   },
   "notes": "Background worker, recoverable dispatch and daily startup candidate; source manifest retains existing installation scope. Migration coordinator is diagnostic only; Apply remains blocked pending runtime acceptance. Manifest hashes describe repository bytes, not live parity.",
   "distribution": "0.0.1-beta.1"

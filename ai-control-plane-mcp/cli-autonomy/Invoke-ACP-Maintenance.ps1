@@ -44,6 +44,7 @@ function Assert-TaskActions([object[]]$Tasks,[string]$Root) {
     foreach ($task in $Tasks) { Assert-ACPWorkerTask $task $Root }
 }
 function Assert-AdmissionClosed([string]$Root) {
+    if (@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'").Count) { throw 'Tunnel process respawned during admission close.' }
     $remaining = @(Get-ProcessInventory $Root | Where-Object {
         $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)' -or
         $_.CommandLine -match '(?i)(?:Start-ACP-TunnelBackground\.ps1|start-tunnel\.ps1)'
@@ -60,13 +61,12 @@ function Stop-Admission([string]$Root,[object]$Tunnel) {
         if (-not $current -or [string]$current.CommandLine -cne [string]$launcher.CommandLine) { throw "Tunnel launcher identity changed: $($launcher.ProcessId)" }
         Stop-Process -Id ([int]$launcher.ProcessId) -Force -ErrorAction Stop
     }
-    $tunnelAtStop = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
-    if ($tunnelAtStop.Count -ne 1 -or [string]$tunnelAtStop[0].CommandLine -cne [string]$Tunnel.CommandLine) { throw 'Tunnel process identity changed before admission close.' }
-    Stop-Process -Id ([int]$Tunnel.ProcessId) -Force -ErrorAction Stop
+    $tunnels = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
+    if ($tunnels.Count -ne 0) { throw 'Tunnel process respawned during admission close.' }
     foreach ($launcher in $launchers) {
         if (Get-CimInstance Win32_Process -Filter "ProcessId=$($launcher.ProcessId)" -ErrorAction SilentlyContinue) { throw 'Dedicated tunnel launcher remained after admission close.' }
     }
-    if (@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'").Count) { throw 'Tunnel process respawned during admission close.' }
+    Assert-AdmissionClosed $Root
 }
 function Get-Snapshot([string]$Path) {
     $code = @'
@@ -159,7 +159,7 @@ try {
     Assert-AdmissionClosed $root
     $deadline = (Get-Date).AddSeconds($IdleTimeoutSeconds)
     do {
-        Assert-TunnelIdentity $ExpectedProfile
+        Assert-AdmissionClosed $root
         $processes = @(Get-ProcessInventory $root)
         $primary = Get-Snapshot $db; $batch = Get-Snapshot $batchDb
         $idle = $true
@@ -187,9 +187,7 @@ try {
     }
     $remainingWorkers = @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript)\.exe$' })
     if ($remainingWorkers.Count) { throw 'ACP worker or launcher remained after controlled stop.' }
-    $tunnelAtStop = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
-    if ($tunnelAtStop.Count -ne 1 -or [string]$tunnelAtStop[0].CommandLine -cne [string]$tunnel.CommandLine) { throw 'Tunnel process identity changed before controlled stop.' }
-    Stop-Process -Id ([int]$tunnel.ProcessId) -Force -ErrorAction Stop
+    Assert-AdmissionClosed $root
 
     foreach ($process in $processes) {
         $remaining = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
