@@ -50,6 +50,12 @@ class OperationalMigratorTests(unittest.TestCase):
         self.assertIn('$id.BatchDatabase) -Depth 20 -Compress', source)
         self.assertIn('function Get-ConfiguredState', source)
 
+    def test_legacy_profile_is_checked_without_strict_mode_property_error(self):
+        source = SCRIPT.read_text(encoding='utf-8')
+        self.assertIn("$c.PSObject.Properties['tunnel_profile']", source)
+        self.assertIn("$ExpectedProfile -cnotmatch '^acp-recovered-20261223-164250$'", source)
+        self.assertIn("if(!$profileProperty -or [string]$profileProperty.Value -cne $ExpectedProfile)", source)
+
 
 if __name__ == '__main__':
     unittest.main()

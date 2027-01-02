@@ -124,6 +124,13 @@ class DeployOperatorTests(unittest.TestCase):
             (state / 'normal-batches.sqlite3').unlink()
             self.assertFalse((state / 'normal-batches.sqlite3').is_file())
 
+    def test_legacy_config_without_tunnel_profile_is_rejected_cleanly(self):
+        wrapper = SCRIPT.read_text(encoding='utf-8')
+        migrator = SCRIPT.with_name('Migrate-ACP-Coordinator.ps1').read_text(encoding='utf-8')
+        self.assertIn("$c.PSObject.Properties['tunnel_profile']", wrapper)
+        self.assertIn("$c.PSObject.Properties['tunnel_profile']", migrator)
+        self.assertIn("[ValidateSet('acp-recovered-20261223-164250')][string]$ExpectedProfile = 'acp-recovered-20261223-164250'", wrapper)
+
 
 if __name__ == '__main__':
     unittest.main()

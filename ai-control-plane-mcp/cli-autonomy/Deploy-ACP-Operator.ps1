@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory=$true)][ValidateSet('Check','Apply')][string]$Mode,
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'),
     [string]$EvidencePath = (Join-Path $PSScriptRoot 'acp-deploy-evidence.json'),
-    [string]$ExpectedProfile = 'acp-recovered-20261223-164250',
+    [ValidateSet('acp-recovered-20261223-164250')][string]$ExpectedProfile = 'acp-recovered-20261223-164250',
     [string]$Confirmation = ''
 )
 Set-StrictMode -Version 2.0
@@ -15,11 +15,11 @@ function Get-Identity {
     $root=(Resolve-Path -LiteralPath $InstallRoot).Path.TrimEnd('\');if($root -cne $InstallRoot.TrimEnd('\')){throw 'Canonical installation path required.'}
     $config=Join-Path $root 'config.json';$manifest=Join-Path (Split-Path -Parent $PSScriptRoot) 'installed-source-manifest.json'
     foreach($p in @($config,$manifest)){if(!(Test-Path -LiteralPath $p -PathType Leaf)){throw "Required file absent: $p"}}
-    $c=Get-Content -LiteralPath $config -Raw -Encoding UTF8|ConvertFrom-Json;if([string]$c.tunnel_profile -cne $ExpectedProfile){throw 'Tunnel profile identity mismatch.'}
+    $c=Get-Content -LiteralPath $config -Raw -Encoding UTF8|ConvertFrom-Json;$profileProperty=$c.PSObject.Properties['tunnel_profile'];if(!$profileProperty -or [string]$profileProperty.Value -cne $ExpectedProfile){throw 'Tunnel profile identity mismatch.'}
     if(!$c.state_dir -or !($c.state_dir -is [string])){throw 'Configured state_dir is required.'};$state=[string]$c.state_dir;if(![IO.Path]::IsPathRooted($state)){$state=Join-Path (Split-Path -Parent $config) $state};$state=(Resolve-Path -LiteralPath $state -ErrorAction Stop).Path
     if(!(Test-Path -LiteralPath $state -PathType Container)){throw 'Configured state_dir is not a directory.'};$db=Join-Path $state 'jobs-v2.sqlite3';$batchDb=Join-Path $state 'normal-batches.sqlite3'
     foreach($p in @($db,$batchDb)){if(!(Test-Path -LiteralPath $p -PathType Leaf)){throw "Required state database absent: $p"}}
-    return [pscustomobject]@{Root=$root;State=$state;Config=$config;Database=$db;BatchDatabase=$batchDb;Manifest=$manifest;ConfigHash=(Get-Sha256 $config);DatabaseHash=(Get-Sha256 $db);BatchDatabaseHash=(Get-Sha256 $batchDb);ManifestHash=(Get-Sha256 $manifest);ConfigObject=$cfg}
+    return [pscustomobject]@{Root=$root;State=$state;Config=$config;Database=$db;BatchDatabase=$batchDb;Manifest=$manifest;ConfigHash=(Get-Sha256 $config);DatabaseHash=(Get-Sha256 $db);BatchDatabaseHash=(Get-Sha256 $batchDb);ManifestHash=(Get-Sha256 $manifest);ConfigObject=$c}
 }
 function Get-TargetConfig($id){$target=[ordered]@{};foreach($p in $id.ConfigObject.PSObject.Properties){$target[$p.Name]=$p.Value};$target['recoverable_dispatch']=[ordered]@{enabled=$true;origin_url=$origin;workspaces=@('ai_control_plane');adapters=@('forge')};return (ConvertTo-Json -InputObject $target -Depth 100)+"`r`n"}
 function Assert-Quiet($id){if(Get-Process tunnel-client -ErrorAction SilentlyContinue){throw 'Tunnel process running; no process was stopped.'};$p=@(Get-CimInstance Win32_Process|Where-Object{$_.CommandLine -and $_.CommandLine.IndexOf($id.Root,[StringComparison]::OrdinalIgnoreCase)-ge 0 -and $_.Name -match '^(python(w)?|powershell|pwsh|wscript)\.exe$'});if($p.Count){throw 'ACP process references installation; no process was stopped.'}}
