@@ -177,6 +177,17 @@ class Watch:
             if not origin or origin["url"] not in self.n.urls or origin["ack"] is not None or origin["browser_state"]!="UI_ONLY" or r["claimed"] is not None:
                 return {"batch_id":batch_id,"lease_active":False,"reason":"ROUTE_UNAVAILABLE"}
             grant=recoverable(d,batch_id,digest)
+            if grant is not None:
+                config=self.n.q.c.get("recoverable_dispatch")
+                request=d.execute("SELECT request FROM dispatch_intent WHERE batch=?",(batch_id,)).fetchone()
+                try:
+                    payload=json.loads(request[0])
+                    route_ok=(isinstance(config,dict) and config.get("enabled") is True
+                        and config.get("origin_url")==origin["url"]
+                        and set(n["workspace"] for n in payload["nodes"])<=set(config.get("workspaces",[]))
+                        and payload.get("adapter") in config.get("adapters",[]))
+                except (ValueError,TypeError,KeyError):route_ok=False
+                if not route_ok:return {"batch_id":batch_id,"lease_active":False,"reason":"RECOVERY_POLICY_REVOKED"}
             if revoke:
                 if grant is None:return {"batch_id":batch_id,"lease_active":False,"reason":"RECOVERY_NOT_GRANTED"}
                 d.execute("UPDATE normal_ui_recoverable SET revoked_at=COALESCE(revoked_at,?) WHERE batch=? AND digest=?",(now,batch_id,digest))
@@ -274,6 +285,13 @@ class Watch:
             if marker and marker[0]==2 and r:
                 grant=recoverable(d,batch_id,r["digest"])
                 if grant is not None and grant["revoked_at"] is not None:return {"claimed":False,"reason":"RECOVERY_REVOKED"}
+                if grant is not None:
+                    config=self.n.q.c.get("recoverable_dispatch")
+                    req=d.execute("SELECT request FROM dispatch_intent WHERE batch=?",(batch_id,)).fetchone()
+                    try:
+                        payload=json.loads(req[0]);route_ok=(isinstance(config,dict) and config.get("enabled") is True and config.get("origin_url")==origin["url"] and set(n["workspace"] for n in payload["nodes"])<=set(config.get("workspaces",[])) and payload.get("adapter") in config.get("adapters",[]))
+                    except (ValueError,TypeError,KeyError):route_ok=False
+                    if not route_ok:return {"claimed":False,"reason":"RECOVERY_POLICY_REVOKED"}
                 expired=d.execute("SELECT 1 FROM normal_ui_trace WHERE batch=? AND digest=? AND phase='LEASE_EXPIRED'",(batch_id,r["digest"])).fetchone()
                 if expired or now<r["expires"]-LEASE_SECONDS or now>=r["expires"]:
                     if grant is None and hmac.compare_digest(r["digest"],hashlib.sha256(ticket.encode()).hexdigest()):

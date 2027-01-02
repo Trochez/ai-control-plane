@@ -232,6 +232,8 @@ def _submit_watch(q,nodes,idempotency_key,origin_url,route_mode,opt_in,adapter=N
     if wt_binding and (timing or pilot_phase is not None):raise PermissionError("Worktree route cannot mix profiles")
     recoverable_route=route_mode=="recoverable_active_view"
     if recoverable_route and wt_binding:raise PermissionError("Recoverable profile is not qualified for worktree custody")
+    if recoverable_route and not isinstance(q.c.get("recoverable_dispatch"),dict):
+        raise PermissionError("Recoverable dispatch policy is not configured")
     request=canonical({"nodes":normalized,"adapter":adapter})
     digest=hashlib.sha256(request.encode()).hexdigest()
     watch=Watch(q)
@@ -249,8 +251,10 @@ def _submit_watch(q,nodes,idempotency_key,origin_url,route_mode,opt_in,adapter=N
             if not mark or mark[0] not in (1,2) or not old or not hmac.compare_digest(old[0],digest) or not route or route["url"]!=origin_url:
                 raise ValueError("Combined idempotency conflict")
             if pilot_phase is not None:project_pilot.authorize(d,q.c,b,normalized,adapter)
-            stored=d.execute("SELECT 1 FROM normal_ui_recoverable WHERE batch=?",(b,)).fetchone() is not None
+            grant=d.execute("SELECT revoked_at FROM normal_ui_recoverable WHERE batch=?",(b,)).fetchone() if d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='normal_ui_recoverable'").fetchone() else None
+            stored=grant is not None
             if stored!=recoverable_route:raise ValueError("Combined route mode conflict")
+            if stored and grant[0] is not None:raise ValueError("Recoverable consent was revoked")
             # No raw ticket replay; no new claim; do not re-dispatch on retry.
             return dict(batch_id=b,state=prior["state"],auto_resume=False,reused=True,
                         dispatch_state="EXISTING_INTENT_RECONCILE",continuation_state="EXISTING_TICKET_NO_REARM",
@@ -280,7 +284,9 @@ def _submit_watch(q,nodes,idempotency_key,origin_url,route_mode,opt_in,adapter=N
         d.execute("INSERT INTO dispatch_intent VALUES(?,?,?,NULL)",(b,digest,request))
         if pilot_phase is not None and project_pilot.engine(p) is not None:project_pilot.engine(p).store(d,b,pilot_manifest,request)
         d.execute("INSERT INTO normal_ui_ticket VALUES(?,?,?,?,NULL)",(b,td,now,now+LEASE_SECONDS))
-        if recoverable_route:d.execute("INSERT INTO normal_ui_recoverable VALUES(?,?,NULL)",(b,td))
+        if recoverable_route:
+            d.execute("CREATE TABLE IF NOT EXISTS normal_ui_recoverable(batch TEXT NOT NULL REFERENCES batches(id),digest TEXT NOT NULL,revoked_at REAL,PRIMARY KEY(batch,digest))")
+            d.execute("INSERT INTO normal_ui_recoverable VALUES(?,?,NULL)",(b,td))
         d.execute("INSERT INTO normal_ui_trace VALUES(?,?,?,?,?,?,1)",(b,td,"SERVER_ARMED","server",now,now))
     out=dict(batch_id=b,state="OPEN",auto_resume=True,reused=False,
              dispatch_state="INTENT_PERSISTED",continuation_state="ARMED_HOST_UNVERIFIED",

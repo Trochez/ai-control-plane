@@ -9,6 +9,12 @@ Apply de migración no está certificado y el coordinador lo bloquea. No interpr
 
 [English](OPERATIONS_EN.md) | [Instalación](INSTALL_ES.md) | [Seguridad](../SECURITY.md)
 
+## Política de dispatch recuperable con opt-in
+
+La configuración local independiente `recoverable_dispatch` no amplía la política de evidencia V7 existente. Su origen exacto y sus listas de workspace y adaptadores limitan solamente `recoverable_active_view`; cada envío sigue requiriendo `opt_in=true`. Configúrala o revísala con `cli-autonomy/Migrate-RecoverableDispatchPolicy.ps1 -ConfigPath <config-local>`. La migración solo muestra la propuesta por defecto; el operador puede añadir `-Apply` tras revisar el cambio. No toca procesos activos ni se aplica desde este job.
+
+El consentimiento recuperable permanece ligado al ticket privado original del widget y termina con ACK, revocación explícita o incompatibilidad de política. La recuperación requiere el widget original activo; no promete reactivar chats cerrados, identidad autenticada del chat, repetición ni entrega garantizada. Este cambio de fuente no certifica GO; la aceptación real se ejecuta separadamente después del despliegue.
+
 La versión incluye bridge nativo, scheduler, registro Forge/Pax, monitor V9, ledger de lotes, UI V5, diagnóstico temporal, guardia semántica V7 y Durable R1. El catálogo combinado observado es de 65 herramientas (31 gateway + 34 locales). El conteo depende de la política; una instalación nueva no habilita automáticamente el piloto de proyectos ni expone workspaces arbitrarios.
 
 ## Arranque diario

@@ -9,6 +9,12 @@ Migration Apply is not certified and is blocked by the coordinator. Do not treat
 
 [Español](OPERATIONS_ES.md) | [Installation](INSTALL_EN.md) | [Security](../SECURITY.md)
 
+## Opt-in recoverable dispatch policy
+
+The separate `recoverable_dispatch` local configuration does not broaden the existing V7 evidence policy. Its exact origin, workspace list, and adapter list constrain only `recoverable_active_view`; every submit still requires `opt_in=true`. Configure or review it with `cli-autonomy/Migrate-RecoverableDispatchPolicy.ps1 -ConfigPath <local-config>`. The migration defaults to review-only; an operator may explicitly add `-Apply` after reviewing the change. It does not touch a running process or apply itself.
+
+Recoverable consent remains bound to the original private widget ticket and ends at ACK, explicit revocation, or policy mismatch. Recovery requires the original live widget; no closed-chat wake-up, authenticated-chat identity, replay, or delivery guarantee is provided. This source change does not certify GO; perform real acceptance separately after deployment.
+
 The snapshot includes the native bridge, worker scheduler, Forge/Pax registry, monitor V9, batch ledger, V5 UI, timing probe, semantic guard V7 and durable R1. The observed combined catalog is 65 (31 gateway + 34 local). Counts are policy-dependent; fresh installation does not automatically enable project pilot or expose arbitrary workspaces.
 
 ## Daily startup
