@@ -46,7 +46,7 @@ function Assert-TaskActions([object[]]$Tasks,[string]$Root) {
 function Assert-AdmissionClosed([string]$Root) {
     if (@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'").Count) { throw 'Tunnel process respawned during admission close.' }
     $remaining = @(Get-ProcessInventory $Root | Where-Object {
-        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)' -or
+        ($_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)') -or
         $_.CommandLine -match '(?i)(?:Start-ACP-TunnelBackground\.ps1|start-tunnel\.ps1)'
     })
     if ($remaining.Count) { throw 'Gateway admission close or tunnel respawn suppression could not be verified.' }
@@ -61,6 +61,7 @@ function Stop-Admission([string]$Root,[object]$Tunnel) {
         if (-not $current -or [string]$current.CommandLine -cne [string]$launcher.CommandLine) { throw "Tunnel launcher identity changed: $($launcher.ProcessId)" }
         Stop-Process -Id ([int]$launcher.ProcessId) -Force -ErrorAction Stop
     }
+    if (@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'").Count) { throw 'Tunnel process respawned during admission close.' }
     $tunnels = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
     if ($tunnels.Count -ne 0) { throw 'Tunnel process respawned during admission close.' }
     foreach ($launcher in $launchers) {
