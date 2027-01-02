@@ -41,6 +41,15 @@ class OperationalMigratorTests(unittest.TestCase):
     def test_apply_does_not_run_on_invocation_without_switch(self):
         self.assertIn('PREFLIGHT_PASS;', SCRIPT.read_text(encoding='utf-8'))
 
+    def test_configured_state_layout_hashes_both_databases_and_fails_closed(self):
+        source = SCRIPT.read_text(encoding='utf-8')
+        self.assertIn("$batch=Join-Path $state 'normal-batches.sqlite3'", source)
+        self.assertIn('ExpectedBatchDatabaseSha256', source)
+        self.assertIn("Copy-ConsistentDatabase $id.BatchDatabase (Join-Path $backup 'normal-batches.sqlite3')", source)
+        self.assertIn('Test-Idle $batchBefore', source)
+        self.assertIn('$id.BatchDatabase) -Depth 20 -Compress', source)
+        self.assertIn('function Get-ConfiguredState', source)
+
 
 if __name__ == '__main__':
     unittest.main()

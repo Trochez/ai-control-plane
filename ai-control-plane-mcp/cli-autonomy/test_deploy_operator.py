@@ -93,6 +93,37 @@ class DeployOperatorTests(unittest.TestCase):
         self.assertIn("$target['recoverable_dispatch']=[ordered]@{enabled=$true;origin_url=$origin;workspaces=@('ai_control_plane');adapters=@('forge')}", source)
         self.assertNotIn('normal_batches =', source)
 
+    def test_installed_state_layout_and_fail_closed_contract(self):
+        wrapper = SCRIPT.read_text(encoding='utf-8')
+        migrator = SCRIPT.with_name('Migrate-ACP-Coordinator.ps1').read_text(encoding='utf-8')
+        self.assertIn("$state=Join-Path (Split-Path -Parent $config) $state", wrapper)
+        self.assertIn("$db=Join-Path $state 'jobs-v2.sqlite3';$batchDb=Join-Path $state 'normal-batches.sqlite3'", wrapper)
+        self.assertIn('batch_database_sha256', wrapper)
+        self.assertIn('ExpectedBatchDatabaseSha256', migrator)
+        self.assertIn("$batch=Join-Path $state 'normal-batches.sqlite3'", migrator)
+        self.assertIn("Copy-ConsistentDatabase $id.BatchDatabase (Join-Path $backup 'normal-batches.sqlite3')", migrator)
+        self.assertIn('pending outbox, active batches', migrator)
+
+    def test_installed_layout_fixture_relative_and_absolute_state_paths(self):
+        with tempfile.TemporaryDirectory() as raw:
+            install = Path(raw) / 'ACP-CLI-Autonomy-v2'
+            state = install / 'state'
+            state.mkdir(parents=True)
+            relative_config = {'state_dir': 'state'}
+            absolute_config = {'state_dir': str(state)}
+            for config_data in (relative_config, absolute_config):
+                config = install / 'config.json'
+                config.write_text(json.dumps(config_data), encoding='utf-8')
+                resolved = Path(config_data['state_dir'])
+                if not resolved.is_absolute():
+                    resolved = config.parent / resolved
+                for name in ('jobs-v2.sqlite3', 'normal-batches.sqlite3'):
+                    (resolved / name).touch()
+                self.assertEqual(resolved / 'jobs-v2.sqlite3', install / 'state' / 'jobs-v2.sqlite3')
+                self.assertEqual(resolved / 'normal-batches.sqlite3', install / 'state' / 'normal-batches.sqlite3')
+            (state / 'normal-batches.sqlite3').unlink()
+            self.assertFalse((state / 'normal-batches.sqlite3').is_file())
+
 
 if __name__ == '__main__':
     unittest.main()
