@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 import hashlib
 import json
@@ -64,16 +65,14 @@ class OperationalMigratorTests(unittest.TestCase):
             jobs = state / 'jobs-v2.sqlite3'
             batches = state / 'normal-batches.sqlite3'
             for path in (jobs, batches):
-                db = sqlite3.connect(path)
-                db.executescript('CREATE TABLE jobs(id TEXT,status TEXT); CREATE TABLE adaptive_reservations(job_id TEXT,status TEXT); CREATE TABLE outbox(event_id TEXT,route TEXT,state TEXT,attempts INT,next_at REAL,lease_until REAL,lease TEXT);')
+                with closing(sqlite3.connect(path)) as db:
+                    db.executescript('CREATE TABLE jobs(id TEXT,status TEXT); CREATE TABLE adaptive_reservations(job_id TEXT,status TEXT); CREATE TABLE outbox(event_id TEXT,route TEXT,state TEXT,attempts INT,next_at REAL,lease_until REAL,lease TEXT);')
+                    db.commit()
+            with closing(sqlite3.connect(jobs)) as db:
+                db.execute("INSERT INTO outbox VALUES('pending-1','route','PENDING',2,3,0,'')")
+                db.execute("CREATE TABLE grants(id TEXT,scope TEXT)")
+                db.execute("INSERT INTO grants VALUES('grant-1','tool')")
                 db.commit()
-                db.close()
-            db = sqlite3.connect(jobs)
-            db.execute("INSERT INTO outbox VALUES('pending-1','route','PENDING',2,3,0,'')")
-            db.execute("CREATE TABLE grants(id TEXT,scope TEXT)")
-            db.execute("INSERT INTO grants VALUES('grant-1','tool')")
-            db.commit()
-            db.close()
 
             def sha(path):
                 return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -88,7 +87,7 @@ class OperationalMigratorTests(unittest.TestCase):
             self.assertIn('MIGRATION_APPLIED;', result.stdout)
             backup = Path(result.stdout.split('backup=', 1)[1].split(';', 1)[0])
             def rows(path, query):
-                with sqlite3.connect(path) as db:
+                with closing(sqlite3.connect(path)) as db:
                     return db.execute(query).fetchall()
 
             self.assertEqual(rows(jobs, 'SELECT event_id,state FROM outbox'), [('pending-1', 'PENDING')])
