@@ -152,7 +152,7 @@ class OperationalMigratorTests(unittest.TestCase):
         self.assertIn('tunnel-client)\\.exe$', wrapper)
         self.assertIn('Stop-Process -Id ([int]$launcher.ProcessId)', wrapper)
         self.assertIn('Assert-AdmissionClosed $root', wrapper)
-        self.assertIn('function Assert-AdmissionClosed([string]$Root)', wrapper)
+        self.assertIn('function Assert-AdmissionClosed([string]$Root,[string[]]$InitialTunnelKeys=@())', wrapper)
         self.assertIn('$remaining = @(Get-ProcessInventory $Root | Where-Object {', wrapper)
         self.assertIn('} else {\n        try {\n            $oneShot', wrapper)
         self.assertNotIn('if ($restoreErrors.Count) { $restartFailure', wrapper)

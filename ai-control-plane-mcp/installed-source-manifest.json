@@ -109,7 +109,7 @@
     "ai-control-plane-mcp/cli-autonomy/Launch-ACP-Background.vbs": "225acb5a56256348c29e6089bec82e366f0ea8d67ec3303c60d6a566321e052c",
     "ai-control-plane-mcp/cli-autonomy/Start-ACP-TunnelBackground.ps1": "7ad638aced035ec8638e0a130facaac73f9fd835af899b987de167100c0beb16",
     "ai-control-plane-mcp/cli-autonomy/ACP-WorkerTask.ps1": "f741ee167b27f7c0745d8a3987ed0c4c3ee8a1f93032eab30d7dec627df8a167",
-    "ai-control-plane-mcp/cli-autonomy/test_background.py": "9873f73cbde360cd3d42a5d936b615707ece9e613045a9a78bf9d5b8d4048116",
+    "ai-control-plane-mcp/cli-autonomy/test_background.py": "f467b108e3053e7c09fe72944a00c4494718afd9ce663b85295d207e4d5fcbb5",
     "ai-control-plane-mcp/cli-autonomy/Update-ACP-OneShot.ps1": "1ee2a35231e53f1c12d2265d40d9a6d81249bde74ffd2a4bc0a0b1f5936e9680",
     "ai-control-plane-mcp/cli-autonomy/Test-ACP-DailyStart.ps1": "b4383ba9b3b72dff189535cc6cb10e54ba3e6d55e8513880415c6ba34682421c",
     "ai-control-plane-mcp/docs/OPERATIONS_EN.md": "da260e2cca33f45bb20c26334332948e578a086359cd5bb44778da7af25b13d4",
@@ -119,7 +119,7 @@
     "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "8b0e4e717f789d81c8f9e9ddaac4ac78faea17a8a461bc0be96120513bf63eb2",
     "ai-control-plane-mcp/cli-autonomy/Deploy-ACP-Operator.ps1": "66ea973a2354fd3c14acb6a5052c3bdea53e70bf17492516b565c136a25344d8",
     "ai-control-plane-mcp/cli-autonomy/Migrate-ACP-Coordinator.ps1": "272667885d5750d30643ec7e51b9a09e5090ef469dd84288f61369e463968eba",
-    "ai-control-plane-mcp/cli-autonomy/Invoke-ACP-Maintenance.ps1": "31919d6637cdb64200db6de0e47cbac81094eac7073a393715ffd5d91075a29b"
+    "ai-control-plane-mcp/cli-autonomy/Invoke-ACP-Maintenance.ps1": "9030b8a218b89e195ca22bdf4fe8d9e1964e4b4faf93d7f6ae0097313032b50e"
   },
   "notes": "Background worker, recoverable dispatch and daily startup candidate; source manifest retains existing installation scope. Migration coordinator is diagnostic only; Apply remains blocked pending runtime acceptance. Manifest hashes describe repository bytes, not live parity.",
   "distribution": "0.0.1-beta.1"
