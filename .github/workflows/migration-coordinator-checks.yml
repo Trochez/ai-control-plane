@@ -6,6 +6,7 @@ on:
     paths: &migration_paths
       - 'ai-control-plane-mcp/cli-autonomy/Migrate-ACP-Coordinator.ps1'
       - 'ai-control-plane-mcp/cli-autonomy/test_migration_coordinator.py'
+      - 'ai-control-plane-mcp/cli-autonomy/test_process_fence.py'
       - 'ai-control-plane-mcp/cli-autonomy/update_migration_manifest.py'
       - 'ai-control-plane-mcp/installed-source-manifest.json'
       - 'ai-control-plane-mcp/tests/test_store_connections.py'
@@ -40,6 +41,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Apply was not fail-closed' }
       - name: Run coordinator regression tests
         run: python -m unittest discover -s ai-control-plane-mcp/cli-autonomy -p test_migration_coordinator.py -v
+      - name: Run process fence regression tests
+        run: python -m unittest discover -s ai-control-plane-mcp/cli-autonomy -p 'test_*fence.py' -v
       - name: Verify manifest against Git-normalized payload and inventory
         shell: powershell
         run: python ai-control-plane-mcp/cli-autonomy/update_migration_manifest.py --check

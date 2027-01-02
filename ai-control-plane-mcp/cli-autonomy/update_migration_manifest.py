@@ -28,6 +28,7 @@ changed_payload = {
     'ai-control-plane-mcp/cli-autonomy/Start-ACP-TunnelBackground.ps1',
     'ai-control-plane-mcp/cli-autonomy/test_background.py',
     'ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1',
+    'ai-control-plane-mcp/cli-autonomy/Migrate-ACP-Coordinator.ps1',
 }
 if args.refresh and not changed_payload <= set(paths):
     raise SystemExit('Manifest inventory does not include every changed installed payload')
@@ -35,6 +36,14 @@ payload = [p for p in paths if p.startswith(prefix) and '/' not in p[len(prefix)
 if not payload:
     raise SystemExit('Empty installed payload')
 expected = {p: hashlib.sha256(subprocess.check_output(['git', '-C', str(root), 'show', ':' + p])).hexdigest() for p in paths}
+if args.check:
+    checkout_mismatches = []
+    for p in payload:
+        checkout = (root / p).read_bytes()
+        if hashlib.sha256(checkout).hexdigest() != expected[p]:
+            checkout_mismatches.append(p)
+    if checkout_mismatches:
+        raise SystemExit('Windows checkout payload hash mismatch: ' + str(checkout_mismatches))
 if args.refresh:
     data['files'] = expected
     manifest.write_bytes((json.dumps(data, indent=2, ensure_ascii=False) + '\n').encode('utf-8'))

@@ -44,10 +44,6 @@ class OperationalMigratorTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt' and shutil.which('powershell.exe'), 'requires Windows PowerShell 5.1')
     def test_isolated_actual_apply_preserves_pending_outbox_and_backup(self):
-        if subprocess.run(['powershell.exe', '-NoProfile', '-Command', "if (Get-Process tunnel-client -ErrorAction SilentlyContinue) { exit 1 }"], capture_output=True).returncode != 0:
-            self.skipTest('requires an offline tunnel-client process fence')
-        if subprocess.run(['powershell.exe', '-NoProfile', '-Command', "if (Get-Process tunnel-client -ErrorAction SilentlyContinue) { exit 1 }"], capture_output=True).returncode != 0:
-            self.skipTest('requires an offline tunnel-client process fence')
         with tempfile.TemporaryDirectory() as raw:
             base = Path(raw)
             script_dir = base / 'cli-autonomy'
@@ -100,6 +96,14 @@ class OperationalMigratorTests(unittest.TestCase):
             self.assertEqual(rows(backup / 'jobs-v2.sqlite3', 'SELECT event_id,state FROM outbox'), [('pending-1', 'PENDING')])
             self.assertEqual(rows(backup / 'jobs-v2.sqlite3', 'SELECT id,scope FROM grants'), [('grant-1', 'tool')])
             self.assertEqual(rows(batches, 'SELECT count(*) FROM outbox'), [(0,)])
+
+    def test_process_fences_exclude_only_the_current_pid(self):
+        source = SCRIPT.read_text(encoding='utf-8')
+        self.assertIn('$self=$PID;$p=@(Get-CimInstance Win32_Process|Where-Object{$_.ProcessId -ne $self', source)
+        self.assertIn("$_.CommandLine.IndexOf($Root,[StringComparison]::OrdinalIgnoreCase)", source)
+        operator = SCRIPT.with_name('Deploy-ACP-Operator.ps1').read_text(encoding='utf-8')
+        self.assertIn('$self=$PID;$p=@(Get-CimInstance Win32_Process|Where-Object{$_.ProcessId-ne $self', operator)
+        self.assertIn("$_.CommandLine.IndexOf($id.Root,[StringComparison]::OrdinalIgnoreCase)", operator)
 
     def test_apply_does_not_run_on_invocation_without_switch(self):
         self.assertIn('PREFLIGHT_PASS;', SCRIPT.read_text(encoding='utf-8'))
