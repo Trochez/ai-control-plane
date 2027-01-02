@@ -11,8 +11,7 @@ $ErrorActionPreference = 'Stop'
 
 $operator = Join-Path $PSScriptRoot 'Deploy-ACP-Operator.ps1'
 $migrator = Join-Path $PSScriptRoot 'Migrate-ACP-Coordinator.ps1'
-$starter = Join-Path $PSScriptRoot 'Start-ACP-OneShot.ps1'
-foreach ($file in @($operator,$migrator,$starter)) {
+foreach ($file in @($operator,$migrator)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required maintenance contract absent: $file" }
 }
 
@@ -27,8 +26,9 @@ function Assert-Elevated {
 function Get-ProcessInventory([string]$Root) {
     $rootNorm = $Root.TrimEnd('\')
     return @(Get-CimInstance Win32_Process | Where-Object {
-        $_.CommandLine -and $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript)\.exe$' -and
-        ([string]$_.CommandLine).Replace('/','\').IndexOf($rootNorm,[StringComparison]::OrdinalIgnoreCase) -ge 0
+        $_.CommandLine -and $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript|tunnel-client)\.exe$' -and
+        (([string]$_.CommandLine).Replace('/','\').IndexOf($rootNorm,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+         ([string]$_.ExecutablePath).Replace('/','\').IndexOf($rootNorm,[StringComparison]::OrdinalIgnoreCase) -ge 0)
     })
 }
 function Get-ACPTasks {
@@ -60,9 +60,14 @@ print(json.dumps({'jobs':jobs,'reservations':r,'pending':pending,'active_batches
 function Assert-Idle($Snapshot,[string]$Label) {
     $busy = @($Snapshot.jobs.PSObject.Properties | Where-Object { $_.Name -in @('QUEUED','RUNNING','PENDING') -and [int]$_.Value -gt 0 })
     $active = @($Snapshot.active_batches.PSObject.Properties | Where-Object { [int]$_.Value -gt 0 })
-    if ($busy.Count -or [int]$Snapshot.reservations -ne 0 -or $Snapshot.pending.Count -or $active.Count) {
+    if ($busy.Count -or [int]$Snapshot.reservations -ne 0 -or $active.Count) {
         throw "$Label is not idle (jobs, reservations, outbox, or batches active)."
     }
+}
+function Assert-PendingPreserved($Before,$After,[string]$Label) {
+    $beforeJson = ConvertTo-Json -InputObject @($Before.pending) -Depth 30 -Compress
+    $afterJson = ConvertTo-Json -InputObject @($After.pending) -Depth 30 -Compress
+    if ($beforeJson -cne $afterJson) { throw "$Label pending outbox snapshot changed." }
 }
 function Assert-TunnelIdentity([string]$ExpectedProfile) {
     $tunnel = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
@@ -94,6 +99,7 @@ foreach ($task in $tasks) { $originalStates[$task.TaskName] = [string]$task.Stat
 $disabledByUs = @()
 try {
     Assert-TunnelIdentity $ExpectedProfile
+    $tunnel = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")[0]
     $processes = @(Get-ProcessInventory $root)
     foreach ($process in $processes) { Write-Host ('TARGET_PROCESS pid={0} name={1}' -f $process.ProcessId,$process.Name) }
     foreach ($task in $tasks) { Write-Host ('TARGET_TASK name={0} state={1}' -f $task.TaskName,$task.State) }
@@ -104,35 +110,46 @@ try {
             $disabledByUs += @($task)
         }
     }
-    Assert-Idle (Get-Snapshot $db) 'Primary database after admission close'
-    Assert-Idle (Get-Snapshot $batchDb) 'Batch database after admission close'
+    foreach ($gateway in @(Get-ProcessInventory $root | Where-Object { $_.CommandLine -match '(?i)\\bserve\\b' })) {
+        $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($gateway.ProcessId)" -ErrorAction SilentlyContinue
+        if (-not $current -or [string]$current.CommandLine -cne [string]$gateway.CommandLine) { throw "Gateway identity changed before admission close: $($gateway.ProcessId)" }
+        Stop-Process -Id ([int]$gateway.ProcessId) -Force -ErrorAction Stop
+    }
+    $pendingPrimary = Get-Snapshot $db
+    $pendingBatch = Get-Snapshot $batchDb
     $deadline = (Get-Date).AddSeconds($IdleTimeoutSeconds)
     do {
         Assert-TunnelIdentity $ExpectedProfile
         $processes = @(Get-ProcessInventory $root)
         $primary = Get-Snapshot $db; $batch = Get-Snapshot $batchDb
         $idle = $true
-        try { Assert-Idle $primary 'Primary database'; Assert-Idle $batch 'Batch database' } catch { $idle = $false }
+        try {
+            Assert-Idle $primary 'Primary database'; Assert-Idle $batch 'Batch database'
+            Assert-PendingPreserved $pendingPrimary $primary 'Primary database'
+            Assert-PendingPreserved $pendingBatch $batch 'Batch database'
+        } catch { if ($_.Exception.Message -like '*pending outbox snapshot changed*') { throw }; $idle = $false }
         if ($idle) { break }
         if ((Get-Date) -ge $deadline) { throw 'Timed out waiting for both ACP databases to become idle.' }
         Start-Sleep -Seconds $PollSeconds
     } while ($true)
-    foreach ($process in $processes) {
+    foreach ($process in @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript)\.exe$' })) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
         if (-not $current -or [string]$current.CommandLine -cne [string]$process.CommandLine) { throw "Process identity changed before controlled stop: $($process.ProcessId)" }
         Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction Stop
     }
+    $remainingWorkers = @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript)\.exe$' })
+    if ($remainingWorkers.Count) { throw 'ACP worker or launcher remained after controlled stop.' }
+    $tunnelAtStop = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
+    if ($tunnelAtStop.Count -ne 1 -or [string]$tunnelAtStop[0].CommandLine -cne [string]$tunnel.CommandLine) { throw 'Tunnel process identity changed before controlled stop.' }
+    Stop-Process -Id ([int]$tunnel.ProcessId) -Force -ErrorAction Stop
+
     foreach ($process in $processes) {
         $remaining = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
         if ($remaining) { throw "ACP process did not stop: $($process.ProcessId)" }
     }
-    & $operator -Mode Check -InstallRoot $InstallRoot -ExpectedProfile $ExpectedProfile
+    & $operator -Mode Check -InstallRoot $InstallRoot -ExpectedProfile $ExpectedProfile -AllowOfflineTunnel
     if ($LASTEXITCODE -ne 0) { throw 'Deploy operator offline Check failed.' }
-    & $operator -Mode Apply -InstallRoot $InstallRoot -ExpectedProfile $ExpectedProfile -Confirmation 'APPLY_ACP_65'
-    if ($LASTEXITCODE -ne 0) { throw 'Deploy operator Apply failed.' }
-    Assert-Idle (Get-Snapshot $db) 'Primary database after Apply (outbox/rollback guard)'
-    Assert-Idle (Get-Snapshot $batchDb) 'Batch database after Apply (rollback guard)'
-    if (@(Get-ProcessInventory $root).Count) { throw 'ACP process remained after Apply; refusing automatic restart.' }
+    Write-Host 'OFFLINE_CHECK_COMPLETE; Apply deliberately not invoked.'
 } finally {
     $restoreErrors = @()
     foreach ($task in $tasks) {
@@ -144,14 +161,6 @@ try {
             try { Enable-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction Stop | Out-Null }
             catch { $restoreErrors += $_ }
         }
-    }
-    if ($disabledByUs.Count -and -not $restoreErrors.Count -and -not @(Get-ProcessInventory $root).Count) {
-        try {
-            Assert-Idle (Get-Snapshot $db) 'Primary database before OneShot restart'
-            Assert-Idle (Get-Snapshot $batchDb) 'Batch database before OneShot restart'
-            & $starter -Workspace 'test' -ExpectedTools 65 -CLI 'forge' -TunnelProfile $ExpectedProfile -NonInteractive
-            if ($LASTEXITCODE -ne 0) { throw "OneShot returned exit code $LASTEXITCODE." }
-        } catch { $restoreErrors += $_ }
     }
     if ($restoreErrors.Count) { throw ('Maintenance finalization failed; verify rollback/outbox and restart manually: ' + (($restoreErrors | ForEach-Object { $_.Exception.Message }) -join '; ')) }
 }

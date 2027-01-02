@@ -44,15 +44,23 @@ class OperationalMigratorTests(unittest.TestCase):
     def test_wrapper_closes_admission_before_idle_and_restores_explicitly(self):
         wrapper = SCRIPT.with_name('Invoke-ACP-Maintenance.ps1').read_text(encoding='utf-8')
         close = wrapper.index("Write-Host 'Confirmation APPLY_ACP_65 accepted; closing admission.'")
-        idle = wrapper.index("'Primary database after admission close'")
+        idle = wrapper.index('Assert-PendingPreserved $pendingPrimary $primary')
         self.assertLess(close, idle)
         self.assertIn("if ($originalStates[$task.TaskName] -ne 'Disabled')", wrapper)
         self.assertIn("if ($originalStates[$task.TaskName] -eq 'Disabled')", wrapper)
         self.assertIn("if ([string]$task.TaskName -eq 'ACP-Worker-Kick') { continue }", wrapper)
-        self.assertIn("$starter -Workspace 'test' -ExpectedTools 65 -CLI 'forge' -TunnelProfile $ExpectedProfile -NonInteractive", wrapper)
-        self.assertIn('Primary database after Apply (outbox/rollback guard)', wrapper)
-        self.assertIn('Batch database after Apply (rollback guard)', wrapper)
-        self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Deploy operator Apply failed.' }", wrapper)
+        self.assertNotIn("Join-Path $PSScriptRoot 'Start-ACP-OneShot.ps1'", wrapper)
+        self.assertIn('tunnel-client)\\.exe$', wrapper)
+        self.assertIn('-AllowOfflineTunnel', wrapper)
+        self.assertIn('Stop-Process -Id ([int]$tunnel.ProcessId)', wrapper)
+        self.assertIn("Write-Host 'OFFLINE_CHECK_COMPLETE; Apply deliberately not invoked.'", wrapper)
+        self.assertNotIn("& $operator -Mode Apply", wrapper)
+
+    def test_offline_check_is_opt_in_and_only_accepts_absent_tunnel(self):
+        source = SCRIPT.with_name('Deploy-ACP-Operator.ps1').read_text(encoding='utf-8')
+        self.assertIn('[switch]$AllowOfflineTunnel', source)
+        self.assertIn("$t.Count -eq 0 -and $Mode -eq 'Check' -and $AllowOfflineTunnel", source)
+        self.assertIn('Test-TunnelProfileIdentity ([string]$t[0].CommandLine) $ExpectedProfile', source)
 
     def test_configured_state_layout_hashes_both_databases_and_fails_closed(self):
         source = SCRIPT.read_text(encoding='utf-8')

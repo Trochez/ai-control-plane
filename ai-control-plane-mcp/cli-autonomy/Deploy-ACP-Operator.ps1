@@ -4,7 +4,8 @@ param(
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'ACP-CLI-Autonomy-v2'),
     [string]$EvidencePath = (Join-Path $PSScriptRoot 'acp-deploy-evidence.json'),
     [ValidateSet('acp-recovered-20261223-164250')][string]$ExpectedProfile = 'acp-recovered-20261223-164250',
-    [string]$Confirmation = ''
+    [string]$Confirmation = '',
+    [switch]$AllowOfflineTunnel
 )
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,7 @@ function Get-Identity {
 }
 function Get-TargetConfig($id){$target=[ordered]@{};foreach($p in $id.ConfigObject.PSObject.Properties){$target[$p.Name]=$p.Value};$target['recoverable_dispatch']=[ordered]@{enabled=$true;origin_url=$origin;workspaces=@('ai_control_plane');adapters=@('forge')};return (ConvertTo-Json -InputObject $target -Depth 100)+"`r`n"}
 function Test-TunnelProfileIdentity([string]$CommandLine,[string]$Profile){if([string]::IsNullOrWhiteSpace($CommandLine)){return $false};$profileMatches=[regex]::Matches($CommandLine,'(?i)(?:^|\s)--profile(?:\s+|=)(?:"([^"]+)"|([^\s"]+))(?=\s|$)');if($profileMatches.Count -ne 1 -or $CommandLine -notmatch '(?i)(?:^|\s)run(?:\s|$)'){return $false};$actual=if($profileMatches[0].Groups[1].Success){$profileMatches[0].Groups[1].Value}else{$profileMatches[0].Groups[2].Value};if($actual -cne $Profile){return $false};return $true}
-function Assert-TunnelIdentity{$profilePath=Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($ExpectedProfile+'.yaml');if(!(Test-Path -LiteralPath $profilePath -PathType Leaf)){throw 'Expected tunnel YAML profile absent.'};$t=@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'");if($t.Count -ne 1 -or !(Test-TunnelProfileIdentity ([string]$t[0].CommandLine) $ExpectedProfile)){throw 'Tunnel process identity mismatch.'}}
+function Assert-TunnelIdentity{$profilePath=Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($ExpectedProfile+'.yaml');if(!(Test-Path -LiteralPath $profilePath -PathType Leaf)){throw 'Expected tunnel YAML profile absent.'};$t=@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'");if($t.Count -eq 0 -and $Mode -eq 'Check' -and $AllowOfflineTunnel){return};if($t.Count -ne 1 -or !(Test-TunnelProfileIdentity ([string]$t[0].CommandLine) $ExpectedProfile)){throw 'Tunnel process identity mismatch.'}}
 function Assert-ApplyFence($id){Assert-TunnelIdentity;$p=@(Get-CimInstance Win32_Process|Where-Object{$_.CommandLine -and $_.CommandLine.IndexOf($id.Root,[StringComparison]::OrdinalIgnoreCase)-ge 0 -and $_.Name -match '^(python(w)?|powershell|pwsh|wscript)\.exe$'});if($p.Count){throw 'ACP process references installation; Apply requires the process fence and controlled stop.'};$busy=@($id.Snapshot.jobs.PSObject.Properties|Where-Object{$_.Name-in @('QUEUED','RUNNING','PENDING')-and[int]$_.Value-gt 0});$active=@($id.Snapshot.active_batches.PSObject.Properties|Where-Object{[int]$_.Value-gt 0});$batchBusy=@($id.BatchSnapshot.jobs.PSObject.Properties|Where-Object{$_.Name-in @('QUEUED','RUNNING','PENDING')-and[int]$_.Value-gt 0});$batchActive=@($id.BatchSnapshot.active_batches.PSObject.Properties|Where-Object{[int]$_.Value-gt 0});if($busy.Count-or$active.Count-or$batchBusy.Count-or$batchActive.Count-or[int]$id.Snapshot.reservations-ne 0-or[int]$id.BatchSnapshot.reservations-ne 0-or$id.Snapshot.pending.Count-or$id.BatchSnapshot.pending.Count){throw 'Queued/running jobs, pending outbox, active batches, or reservations prevent Apply.'}}
 function Get-DbSnapshot([string]$Path){$code=@'
 import json,sqlite3,sys
