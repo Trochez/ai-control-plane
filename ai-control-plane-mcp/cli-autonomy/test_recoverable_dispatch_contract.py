@@ -5,11 +5,15 @@ from acp_delivery_contract_candidate_20261214 import delivery_status, preflight
 
 ORIGIN = "https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc"
 CONFIG = {
-    "workspaces": {"test": "C:/fixture"},
+    "workspaces": {"test": "C:/fixture", "ai_control_plane": "C:/fixture/acp"},
     "normal_batches": {"workspaces": ["test"], "browser_chats": [ORIGIN]},
     "normal_batches_ui": True,
     "adapters": {"forge": {}, "pax": {}},
 }
+RECOVERABLE = {"enabled": True, "origin_url": ORIGIN,
+               "workspaces": ["ai_control_plane"], "adapters": ["forge"]}
+RECOVERABLE = {"enabled": True, "origin_url": ORIGIN,
+               "workspaces": ["ai_control_plane"], "adapters": ["forge"]}
 
 
 class RecoverableDispatchContractTests(unittest.TestCase):
@@ -33,6 +37,31 @@ class RecoverableDispatchContractTests(unittest.TestCase):
         self.assertFalse(result["ready"])
         self.assertFalse(result["durable_guaranteed"])
         self.assertEqual(result["reason"], "DURABLE_NORMAL_CHAT_UNSUPPORTED")
+
+    def test_recoverable_dispatch_is_separate_exact_and_opt_in(self):
+        config = dict(CONFIG)
+        config["workspaces"] = {"test": "C:/fixture", "ai_control_plane": "C:/fixture/acp"}
+        config["recoverable_dispatch"] = RECOVERABLE
+        args = dict(config=config, origin_url=ORIGIN, workspaces=["ai_control_plane"],
+                    route_mode="recoverable_active_view", opt_in=True, adapter="forge")
+        self.assertTrue(preflight(**args)["ready"])
+        self.assertEqual(preflight(**(args | {"opt_in": False}))["reason"], "EXPLICIT_OPT_IN_REQUIRED")
+        self.assertEqual(preflight(**(args | {"workspaces": ["test"]}))["reason"], "RECOVERABLE_POLICY_SCOPE_MISMATCH")
+        self.assertEqual(preflight(**(args | {"adapter": "pax"}))["reason"], "RECOVERABLE_POLICY_SCOPE_MISMATCH")
+        self.assertTrue(preflight(config=CONFIG, origin_url=ORIGIN, workspaces=["test"],
+                                  route_mode="active_view", opt_in=True, adapter="forge")["ready"])
+
+    def test_recoverable_dispatch_is_separate_exact_and_opt_in(self):
+        config = dict(CONFIG, recoverable_dispatch=RECOVERABLE)
+        args = dict(config=config, origin_url=ORIGIN, workspaces=["ai_control_plane"],
+                    route_mode="recoverable_active_view", opt_in=True, adapter="forge")
+        self.assertTrue(preflight(**args)["ready"])
+        self.assertEqual(preflight(**(args | {"opt_in": False}))["reason"], "EXPLICIT_OPT_IN_REQUIRED")
+        self.assertEqual(preflight(**(args | {"origin_url": ORIGIN + "/"}))["reason"], "INVALID_ORIGIN_OR_POLICY")
+        self.assertEqual(preflight(**(args | {"workspaces": ["test"]}))["reason"], "RECOVERABLE_POLICY_SCOPE_MISMATCH")
+        self.assertEqual(preflight(**(args | {"adapter": "pax"}))["reason"], "RECOVERABLE_POLICY_SCOPE_MISMATCH")
+        self.assertTrue(preflight(config=CONFIG, origin_url=ORIGIN, workspaces=["test"],
+                                  route_mode="active_view", opt_in=True, adapter="forge")["ready"])
 
     def test_revoked_grant_is_not_reported_as_recoverable(self):
         import sqlite3
@@ -66,3 +95,16 @@ class RecoverableDispatchContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_recoverable_dispatch_is_separate_exact_and_opt_in(self):
+        config = dict(CONFIG)
+        config["workspaces"] = {"test": "C:/fixture", "ai_control_plane": "C:/fixture/acp"}
+        config["recoverable_dispatch"] = RECOVERABLE
+        args = dict(config=config, origin_url=ORIGIN, workspaces=["ai_control_plane"],
+                    route_mode="recoverable_active_view", opt_in=True, adapter="forge")
+        self.assertTrue(preflight(**args)["ready"])
+        self.assertEqual(preflight(**(args | {"opt_in": False}))["reason"], "EXPLICIT_OPT_IN_REQUIRED")
+        self.assertEqual(preflight(**(args | {"workspaces": ["test"]}))["reason"], "RECOVERABLE_POLICY_SCOPE_MISMATCH")
+        self.assertEqual(preflight(**(args | {"adapter": "pax"}))["reason"], "RECOVERABLE_POLICY_SCOPE_MISMATCH")
+        self.assertTrue(preflight(config=CONFIG, origin_url=ORIGIN, workspaces=["test"],
+                                  route_mode="active_view", opt_in=True, adapter="forge")["ready"])
