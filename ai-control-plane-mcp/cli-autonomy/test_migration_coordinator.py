@@ -1,5 +1,8 @@
 import os
+import hashlib
+import json
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -38,6 +41,65 @@ class OperationalMigratorTests(unittest.TestCase):
         )
         self.assertTrue(result.strip(), 'Self-test produced no output')
         self.assertIn('SELFTEST_PASS', result)
+
+    @unittest.skipUnless(os.name == 'nt' and shutil.which('powershell.exe'), 'requires Windows PowerShell 5.1')
+    def test_isolated_actual_apply_preserves_pending_outbox_and_backup(self):
+        if subprocess.run(['powershell.exe', '-NoProfile', '-Command', "if (Get-Process tunnel-client -ErrorAction SilentlyContinue) { exit 1 }"], capture_output=True).returncode != 0:
+            self.skipTest('requires an offline tunnel-client process fence')
+        if subprocess.run(['powershell.exe', '-NoProfile', '-Command', "if (Get-Process tunnel-client -ErrorAction SilentlyContinue) { exit 1 }"], capture_output=True).returncode != 0:
+            self.skipTest('requires an offline tunnel-client process fence')
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            script_dir = base / 'cli-autonomy'
+            script_dir.mkdir()
+            script = script_dir / SCRIPT.name
+            shutil.copy2(SCRIPT, script)
+            payload = script_dir / 'fixture.ps1'
+            payload.write_text("Write-Output 'fixture'\n", encoding='utf-8')
+            manifest = base / 'installed-source-manifest.json'
+            manifest.write_text(json.dumps({'files': {
+                'ai-control-plane-mcp/cli-autonomy/fixture.ps1': hashlib.sha256(payload.read_bytes()).hexdigest()
+            }}), encoding='utf-8')
+            install = base / 'install'
+            state = install / 'state'
+            state.mkdir(parents=True)
+            config = install / 'config.json'
+            config.write_text(json.dumps({'state_dir': 'state'}), encoding='utf-8')
+            jobs = state / 'jobs-v2.sqlite3'
+            batches = state / 'normal-batches.sqlite3'
+            for path in (jobs, batches):
+                db = sqlite3.connect(path)
+                db.executescript('CREATE TABLE jobs(id TEXT,status TEXT); CREATE TABLE adaptive_reservations(job_id TEXT,status TEXT); CREATE TABLE outbox(event_id TEXT,route TEXT,state TEXT,attempts INT,next_at REAL,lease_until REAL,lease TEXT);')
+                db.commit()
+                db.close()
+            db = sqlite3.connect(jobs)
+            db.execute("INSERT INTO outbox VALUES('pending-1','route','PENDING',2,3,0,'')")
+            db.execute("CREATE TABLE grants(id TEXT,scope TEXT)")
+            db.execute("INSERT INTO grants VALUES('grant-1','tool')")
+            db.commit()
+            db.close()
+
+            def sha(path):
+                return hashlib.sha256(path.read_bytes()).hexdigest()
+
+            result = subprocess.run([
+                'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script),
+                '-Apply', '-InstallRoot', str(install), '-ExpectedConfigSha256', sha(config),
+                '-ExpectedDatabaseSha256', sha(jobs), '-ExpectedBatchDatabaseSha256', sha(batches),
+                '-ExpectedManifestSha256', sha(manifest),
+            ], capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('MIGRATION_APPLIED;', result.stdout)
+            backup = Path(result.stdout.split('backup=', 1)[1].split(';', 1)[0])
+            def rows(path, query):
+                with sqlite3.connect(path) as db:
+                    return db.execute(query).fetchall()
+
+            self.assertEqual(rows(jobs, 'SELECT event_id,state FROM outbox'), [('pending-1', 'PENDING')])
+            self.assertEqual(rows(jobs, 'SELECT id,scope FROM grants'), [('grant-1', 'tool')])
+            self.assertEqual(rows(backup / 'jobs-v2.sqlite3', 'SELECT event_id,state FROM outbox'), [('pending-1', 'PENDING')])
+            self.assertEqual(rows(backup / 'jobs-v2.sqlite3', 'SELECT id,scope FROM grants'), [('grant-1', 'tool')])
+            self.assertEqual(rows(batches, 'SELECT count(*) FROM outbox'), [(0,)])
 
     def test_apply_does_not_run_on_invocation_without_switch(self):
         self.assertIn('PREFLIGHT_PASS;', SCRIPT.read_text(encoding='utf-8'))

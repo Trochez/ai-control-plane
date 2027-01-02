@@ -164,7 +164,7 @@ class DeployOperatorTests(unittest.TestCase):
         self.assertIn('ExpectedBatchDatabaseSha256', migrator)
         self.assertIn("$batch=Join-Path $state 'normal-batches.sqlite3'", migrator)
         self.assertIn("Copy-ConsistentDatabase $id.BatchDatabase (Join-Path $backup 'normal-batches.sqlite3')", migrator)
-        self.assertIn('pending outbox, active batches', migrator)
+        self.assertIn('active batches, or reservations prevent migration.', migrator)
 
     def test_installed_layout_fixture_relative_and_absolute_state_paths(self):
         with tempfile.TemporaryDirectory() as raw:
