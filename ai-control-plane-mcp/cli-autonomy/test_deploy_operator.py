@@ -93,7 +93,10 @@ class DeployOperatorTests(unittest.TestCase):
         self.assertIn('function Assert-TunnelIdentity', source)
         self.assertIn('function Assert-ApplyFence($id)', source)
         self.assertIn('function Get-Assessment{$id=Get-Identity;Assert-TunnelIdentity;', source)
-        self.assertIn('Queued/running jobs, pending outbox, active batches, or reservations prevent Apply.', source)
+        self.assertIn('Queued/running jobs, active batches, or reservations prevent Apply.', source)
+        self.assertIn('Reviewed pending outbox snapshots no longer match local identity.', source)
+        self.assertIn('pending_outbox=$a.Snapshot.pending;batch_pending_outbox=$a.BatchSnapshot.pending', source)
+        self.assertIn("if($t.Count -eq 0 -and $AllowOfflineTunnel){return}", source)
         self.assertIn('Assert-ApplyFence $a.Identity', source)
         self.assertIn('Apply requires the process fence and controlled stop.', source)
         self.assertNotIn('Assert-Quiet', source)
@@ -101,6 +104,8 @@ class DeployOperatorTests(unittest.TestCase):
     def test_schema_contract_does_not_mutate_normal_batches(self):
         source = SCRIPT.read_text(encoding='utf-8')
         self.assertIn("$target['recoverable_dispatch']=[ordered]@{enabled=$true;origin_url=$origin;workspaces=@('ai_control_plane');adapters=@('forge')}", source)
+        self.assertIn("if($t.Count -eq 0 -and $AllowOfflineTunnel){return}", source)
+        self.assertIn('Reviewed pending outbox snapshots no longer match local identity.', source)
         self.assertNotIn('normal_batches =', source)
 
     def test_installed_state_layout_and_fail_closed_contract(self):

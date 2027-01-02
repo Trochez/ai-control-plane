@@ -85,7 +85,7 @@ class OperationalMigratorTests(unittest.TestCase):
     def test_offline_check_is_opt_in_and_only_accepts_absent_tunnel(self):
         source = SCRIPT.with_name('Deploy-ACP-Operator.ps1').read_text(encoding='utf-8')
         self.assertIn('[switch]$AllowOfflineTunnel', source)
-        self.assertIn("$t.Count -eq 0 -and $Mode -eq 'Check' -and $AllowOfflineTunnel", source)
+        self.assertIn("if($t.Count -eq 0 -and $AllowOfflineTunnel){return}", source)
         self.assertIn('Test-TunnelProfileIdentity ([string]$t[0].CommandLine) $ExpectedProfile', source)
 
     def test_configured_state_layout_hashes_both_databases_and_fails_closed(self):
