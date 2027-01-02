@@ -26,7 +26,7 @@ function Assert-Elevated {
 function Get-ProcessInventory([string]$Root) {
     $rootNorm = $Root.TrimEnd('\')
     return @(Get-CimInstance Win32_Process | Where-Object {
-        $_.CommandLine -and $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript|tunnel-client)\.exe$' -and
+        $_.ProcessId -ne $PID -and $_.CommandLine -and $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript|tunnel-client)\.exe$' -and
         (([string]$_.CommandLine).Replace('/','\').IndexOf($rootNorm,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or
          ([string]$_.ExecutablePath).Replace('/','\').IndexOf($rootNorm,[StringComparison]::OrdinalIgnoreCase) -ge 0)
     })
@@ -34,10 +34,20 @@ function Get-ProcessInventory([string]$Root) {
 function Get-ACPTasks {
     $result = @()
     foreach ($name in @('ACP-Worker-Elevated','ACP-Worker-Kick')) {
-        $task = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        $task = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
         if ($task) { $result += @($task) }
     }
     return $result
+}
+function Assert-TaskActions([object[]]$Tasks,[string]$Root) {
+    . (Join-Path $PSScriptRoot 'ACP-WorkerTask.ps1')
+    foreach ($task in $Tasks) { Assert-ACPWorkerTask $task $Root }
+}
+function Assert-AdmissionClosed([string]$Root) {
+    $remaining = @(Get-ProcessInventory $Root | Where-Object {
+        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)'
+    })
+    if ($remaining.Count) { throw 'Gateway admission close could not be verified.' }
 }
 function Get-Snapshot([string]$Path) {
     $code = @'
@@ -94,6 +104,7 @@ foreach ($path in @($db,$batchDb)) { if (-not (Test-Path -LiteralPath $path -Pat
 $tunnelProfilePath = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($ExpectedProfile + '.yaml')
 if (-not (Test-Path -LiteralPath $tunnelProfilePath -PathType Leaf)) { throw 'Expected tunnel profile YAML absent.' }
 $tasks = @(Get-ACPTasks)
+Assert-TaskActions $tasks $root
 $originalStates = @{}
 foreach ($task in $tasks) { $originalStates[$task.TaskName] = [string]$task.State }
 $disabledByUs = @()
@@ -121,10 +132,7 @@ try {
         $closed = Get-CimInstance Win32_Process -Filter "ProcessId=$($gateway.ProcessId)" -ErrorAction SilentlyContinue
         if ($closed) { throw "Gateway remained after admission close: $($gateway.ProcessId)" }
     }
-    $remainingGateways = @(Get-ProcessInventory $root | Where-Object {
-        $_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)'
-    })
-    if ($remainingGateways.Count) { throw 'Gateway admission close could not be verified.' }
+    Assert-AdmissionClosed $root
     $pendingPrimary = Get-Snapshot $db
     $pendingBatch = Get-Snapshot $batchDb
     $deadline = (Get-Date).AddSeconds($IdleTimeoutSeconds)
@@ -145,6 +153,7 @@ try {
     foreach ($process in @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript)\.exe$' })) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
         if (-not $current -or [string]$current.CommandLine -cne [string]$process.CommandLine) { throw "Process identity changed before controlled stop: $($process.ProcessId)" }
+        if ([int]$process.ProcessId -eq $PID) { throw 'Refusing to stop the maintenance wrapper itself.' }
         Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction Stop
     }
     $remainingWorkers = @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript)\.exe$' })

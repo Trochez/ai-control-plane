@@ -48,7 +48,7 @@ class DeployOperatorTests(unittest.TestCase):
             isolated_script = base / 'cli-autonomy' / SCRIPT.name
             isolated_script.parent.mkdir()
             isolated_script.write_bytes(SCRIPT.read_bytes())
-            (isolated_script.parent / 'Migrate-ACP-Coordinator.ps1').write_text("param([switch]$Apply,[string]$InstallRoot,[string]$ExpectedConfigSha256,[string]$ExpectedDatabaseSha256,[string]$ExpectedBatchDatabaseSha256,[string]$ExpectedManifestSha256,[string]$ExpectedProfile)\nif ($Apply) { Write-Output 'ISOLATED_APPLY_REACHED'; exit 9 }\n", encoding='utf-8')
+            (isolated_script.parent / 'Migrate-ACP-Coordinator.ps1').write_text("param([switch]$Apply,[string]$InstallRoot,[string]$ExpectedConfigSha256,[string]$ExpectedDatabaseSha256,[string]$ExpectedBatchDatabaseSha256,[string]$ExpectedManifestSha256,[string]$ExpectedProfile)\nif ($Apply) { throw 'ISOLATED_APPLY_REACHED' }\n", encoding='utf-8')
             manifest = isolated_script.parents[1] / 'installed-source-manifest.json'
             manifest.write_text(json.dumps({'files': {'ai-control-plane-mcp/cli-autonomy/fixture.ps1': '0' * 64}}), encoding='utf-8')
             evidence = base / 'evidence.json'
@@ -63,7 +63,7 @@ class DeployOperatorTests(unittest.TestCase):
             self.assertEqual(saved['pending_outbox'][0][0], 'pending-1')
             apply = subprocess.run(command + ['-Mode', 'Apply', '-InstallRoot', str(install), '-EvidencePath', str(evidence), '-Confirmation', 'APPLY_ACP_65', '-AllowOfflineTunnel'], capture_output=True, text=True, timeout=30, env=env)
             self.assertNotEqual(apply.returncode, 0)
-            self.assertIn('Apply requires the process fence and controlled stop.', apply.stderr + apply.stdout)
+            self.assertIn('ISOLATED_APPLY_REACHED', apply.stderr + apply.stdout)
             after_db = sqlite3.connect(jobs)
             after = after_db.execute('SELECT event_id,state FROM outbox').fetchall()
             after_db.close()
