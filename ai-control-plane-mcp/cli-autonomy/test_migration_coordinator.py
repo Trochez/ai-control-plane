@@ -41,6 +41,19 @@ class OperationalMigratorTests(unittest.TestCase):
     def test_apply_does_not_run_on_invocation_without_switch(self):
         self.assertIn('PREFLIGHT_PASS;', SCRIPT.read_text(encoding='utf-8'))
 
+    def test_wrapper_closes_admission_before_idle_and_restores_explicitly(self):
+        wrapper = SCRIPT.with_name('Invoke-ACP-Maintenance.ps1').read_text(encoding='utf-8')
+        close = wrapper.index("Write-Host 'Confirmation APPLY_ACP_65 accepted; closing admission.'")
+        idle = wrapper.index("'Primary database after admission close'")
+        self.assertLess(close, idle)
+        self.assertIn("if ($originalStates[$task.TaskName] -ne 'Disabled')", wrapper)
+        self.assertIn("if ($originalStates[$task.TaskName] -eq 'Disabled')", wrapper)
+        self.assertIn("if ([string]$task.TaskName -eq 'ACP-Worker-Kick') { continue }", wrapper)
+        self.assertIn("$starter -Workspace 'test' -ExpectedTools 65 -CLI 'forge' -TunnelProfile $ExpectedProfile -NonInteractive", wrapper)
+        self.assertIn('Primary database after Apply (outbox/rollback guard)', wrapper)
+        self.assertIn('Batch database after Apply (rollback guard)', wrapper)
+        self.assertIn("if ($LASTEXITCODE -ne 0) { throw 'Deploy operator Apply failed.' }", wrapper)
+
     def test_configured_state_layout_hashes_both_databases_and_fails_closed(self):
         source = SCRIPT.read_text(encoding='utf-8')
         self.assertIn("$batch=Join-Path $state 'normal-batches.sqlite3'", source)
