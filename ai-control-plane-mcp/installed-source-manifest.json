@@ -117,7 +117,7 @@
     "ai-control-plane-mcp/cli-autonomy/test_legacy_profile_identity.py": "e8280cc54c98070dd5a01cf3ed65170a4980347ef81253a059e10070a01e643f",
     "ai-control-plane-mcp/cli-autonomy/test_daily_start_gate.py": "52e0e4df05224375888fed7baf4fa9b8686e1154014afeb6c17e9d0b6b5a616d",
     "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "8b0e4e717f789d81c8f9e9ddaac4ac78faea17a8a461bc0be96120513bf63eb2",
-    "ai-control-plane-mcp/cli-autonomy/Deploy-ACP-Operator.ps1": "0241596641054c6f54cdd88787a929feedba0e226be56246932bd5718cd45cda",
+    "ai-control-plane-mcp/cli-autonomy/Deploy-ACP-Operator.ps1": "abdccf92a7f5781d4c2ac6d5eed12406541031c8ee71ae82158805f1de220031",
     "ai-control-plane-mcp/cli-autonomy/Migrate-ACP-Coordinator.ps1": "e53e130e1a1032cca37cdb70e1fa6edd47aaf189f0746bc6b8fcbfb14b42dba2"
   },
   "notes": "Background worker, recoverable dispatch and daily startup candidate; source manifest retains existing installation scope. Migration coordinator is diagnostic only; Apply remains blocked pending runtime acceptance. Manifest hashes describe repository bytes, not live parity.",

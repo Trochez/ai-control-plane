@@ -22,6 +22,55 @@ class DeployOperatorTests(unittest.TestCase):
         self.assertIn('& $migrator -Apply -InstallRoot $InstallRoot', source)
         self.assertNotIn("$target['normal_batches']", source)
 
+    @unittest.skipUnless(os.name == 'nt' and shutil.which('powershell.exe'), 'requires Windows PowerShell 5.1')
+    def test_isolated_check_apply_preserves_pending_and_accepts_offline_identity(self):
+        with tempfile.TemporaryDirectory() as raw:
+            base = Path(raw)
+            install = base / 'install'
+            state = install / 'state'
+            state.mkdir(parents=True)
+            config = install / 'config.json'
+            config.write_text(json.dumps({'state_dir': 'state', 'tunnel_profile': PROFILE}), encoding='utf-8')
+            profile_dir = base / 'profiles' / 'tunnel-client'
+            profile_dir.mkdir(parents=True)
+            (profile_dir / (PROFILE + '.yaml')).write_text('tunnel: fixture\\n', encoding='utf-8')
+            jobs = state / 'jobs-v2.sqlite3'
+            batches = state / 'normal-batches.sqlite3'
+            import sqlite3
+            for path in (jobs, batches):
+                db = sqlite3.connect(path)
+                db.executescript('CREATE TABLE jobs(id TEXT,status TEXT); CREATE TABLE adaptive_reservations(job_id TEXT,status TEXT); CREATE TABLE outbox(event_id TEXT,route TEXT,state TEXT,attempts INT,next_at REAL,lease_until REAL,lease TEXT);')
+                db.close()
+            db = sqlite3.connect(jobs)
+            db.execute("INSERT INTO outbox VALUES('pending-1','route','PENDING',0,0,0,'')")
+            db.commit()
+            db.close()
+            isolated_script = base / 'cli-autonomy' / SCRIPT.name
+            isolated_script.parent.mkdir()
+            isolated_script.write_bytes(SCRIPT.read_bytes())
+            (isolated_script.parent / 'Migrate-ACP-Coordinator.ps1').write_text("param([switch]$Apply,[string]$InstallRoot,[string]$ExpectedConfigSha256,[string]$ExpectedDatabaseSha256,[string]$ExpectedBatchDatabaseSha256,[string]$ExpectedManifestSha256,[string]$ExpectedProfile)\nif ($Apply) { Write-Output 'ISOLATED_APPLY_REACHED'; exit 9 }\n", encoding='utf-8')
+            manifest = isolated_script.parents[1] / 'installed-source-manifest.json'
+            manifest.write_text(json.dumps({'files': {'ai-control-plane-mcp/cli-autonomy/fixture.ps1': '0' * 64}}), encoding='utf-8')
+            evidence = base / 'evidence.json'
+            env = os.environ.copy()
+            env['APPDATA'] = str(base / 'profiles')
+            env['LOCALAPPDATA'] = str(base / 'local')
+            command = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(isolated_script)]
+            check = subprocess.run(command + ['-Mode', 'Check', '-InstallRoot', str(install), '-EvidencePath', str(evidence), '-AllowOfflineTunnel'], capture_output=True, text=True, timeout=30, env=env)
+            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+            self.assertIn('CHECK_PASS', check.stdout)
+            saved = json.loads(evidence.read_text(encoding='utf-8'))
+            self.assertEqual(saved['pending_outbox'][0][0], 'pending-1')
+            apply = subprocess.run(command + ['-Mode', 'Apply', '-InstallRoot', str(install), '-EvidencePath', str(evidence), '-Confirmation', 'APPLY_ACP_65', '-AllowOfflineTunnel'], capture_output=True, text=True, timeout=30, env=env)
+            self.assertNotEqual(apply.returncode, 0)
+            self.assertIn('Apply requires the process fence and controlled stop.', apply.stderr + apply.stdout)
+            after_db = sqlite3.connect(jobs)
+            after = after_db.execute('SELECT event_id,state FROM outbox').fetchall()
+            after_db.close()
+            after_db.close()
+            self.assertEqual(after, [('pending-1', 'PENDING')])
+            self.assertEqual(json.loads(config.read_text(encoding='utf-8'))['tunnel_profile'], PROFILE)
+
     def test_isolated_v7_and_rollback_contract_fixture(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw) / 'install'
@@ -39,8 +88,6 @@ class DeployOperatorTests(unittest.TestCase):
             self.assertEqual(json.loads(config.read_text(encoding='utf-8'))['v7_evidence_policy'], original['v7_evidence_policy'])
             config.write_bytes(backup.read_bytes())
             self.assertEqual(json.loads(config.read_text(encoding='utf-8')), original)
-
-    def test_transaction_runs_real_migrator_before_config_replace_and_rolls_back(self):
         source = SCRIPT.read_text(encoding='utf-8')
         self.assertLess(source.index('& $migrator -Apply'), source.index('[IO.File]::Replace($temp,$a.Identity.Config'))
         self.assertIn('Copy-Item -LiteralPath $backup -Destination $a.Identity.Config -Force', source)
