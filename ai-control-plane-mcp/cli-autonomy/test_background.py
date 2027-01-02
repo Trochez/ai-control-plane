@@ -24,6 +24,30 @@ class BackgroundProcessTests(unittest.TestCase):
         self.assertNotIn("-Wait", launcher)
         self.assertIn("-TunnelProfile ' + $TunnelProfile", launcher)
 
+    def test_maintenance_waits_for_same_process_exit_and_detects_new_creation(self):
+        maintenance = Path(__file__).with_name("Invoke-ACP-Maintenance.ps1").read_text(encoding="utf-8")
+        self.assertIn("function Get-ProcessCreationKey", maintenance)
+        self.assertIn("function Wait-ProcessExit", maintenance)
+        self.assertIn("Wait-ProcessExit @($Tunnel) 15", maintenance)
+        self.assertIn("$newTunnels", maintenance)
+        with tempfile.TemporaryDirectory(prefix="ACP process lifecycle ") as raw:
+            root = Path(raw)
+            delayed = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(.6)"])
+            before = psutil.Process(delayed.pid).create_time()
+            time.sleep(.15)
+            self.assertIsNone(delayed.poll())
+            delayed.wait(timeout=5)
+            self.assertEqual(delayed.returncode, 0)
+            first = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(.15)"])
+            first_created = psutil.Process(first.pid).create_time()
+            first.wait(timeout=5)
+            replacement = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(.15)"])
+            replacement_created = psutil.Process(replacement.pid).create_time()
+            replacement.wait(timeout=5)
+            self.assertGreater(first_created, before - 1)
+            self.assertNotEqual(first.pid, replacement.pid)
+            self.assertGreater(replacement_created, first_created)
+
     def test_flags_platform(self):
         self.assertEqual(console_flags(), subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
 

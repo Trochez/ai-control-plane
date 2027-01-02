@@ -43,8 +43,26 @@ function Assert-TaskActions([object[]]$Tasks,[string]$Root) {
     . (Join-Path $PSScriptRoot 'ACP-WorkerTask.ps1')
     foreach ($task in $Tasks) { Assert-ACPWorkerTask $task $Root }
 }
-function Assert-AdmissionClosed([string]$Root) {
-    if (@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'").Count) { throw 'Tunnel process respawned during admission close.' }
+function Get-ProcessCreationKey($Process) {
+    return '{0}:{1}' -f [int]$Process.ProcessId,([Management.ManagementDateTimeConverter]::ToDateTime([string]$Process.CreationDate).ToUniversalTime().Ticks)
+}
+function Wait-ProcessExit([object[]]$Processes,[int]$TimeoutSeconds,[string]$Label) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    do {
+        $alive = @()
+        foreach ($process in $Processes) {
+            $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
+            if ($current -and (Get-ProcessCreationKey $current) -eq (Get-ProcessCreationKey $process)) { $alive += @($process) }
+        }
+        if (-not $alive.Count) { return }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "$Label did not exit within $TimeoutSeconds seconds."
+}
+function Assert-AdmissionClosed([string]$Root,[string[]]$InitialTunnelKeys=@()) {
+    $tunnels = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
+    $newTunnels = @($tunnels | Where-Object { (Get-ProcessCreationKey $_) -notin $InitialTunnelKeys })
+    if ($newTunnels.Count) { throw 'Tunnel process respawned during admission close.' }
     $remaining = @(Get-ProcessInventory $Root | Where-Object {
         ($_.Name -match '^python(w)?\.exe$' -and $_.CommandLine -match '(?i)(?:^|\s)serve(?:\s|$)') -or
         $_.CommandLine -match '(?i)(?:Start-ACP-TunnelBackground\.ps1|start-tunnel\.ps1)'
@@ -52,6 +70,8 @@ function Assert-AdmissionClosed([string]$Root) {
     if ($remaining.Count) { throw 'Gateway admission close or tunnel respawn suppression could not be verified.' }
 }
 function Stop-Admission([string]$Root,[object]$Tunnel) {
+    $tunnelKey = Get-ProcessCreationKey $Tunnel
+    $tunnelKeys = @($tunnelKey)
     $launchers = @(Get-ProcessInventory $Root | Where-Object {
         $_.CommandLine -match '(?i)(?:Start-ACP-TunnelBackground\.ps1|start-tunnel\.ps1)'
     })
@@ -59,15 +79,16 @@ function Stop-Admission([string]$Root,[object]$Tunnel) {
         if ([int]$launcher.ProcessId -eq $PID) { throw 'Refusing to stop the maintenance wrapper itself.' }
         $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($launcher.ProcessId)" -ErrorAction SilentlyContinue
         if (-not $current -or [string]$current.CommandLine -cne [string]$launcher.CommandLine) { throw "Tunnel launcher identity changed: $($launcher.ProcessId)" }
-        Stop-Process -Id ([int]$launcher.ProcessId) -Force -ErrorAction Stop
+        Stop-Process -Id ([int]$launcher.ProcessId) -ErrorAction Stop
     }
-    if (@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'").Count) { throw 'Tunnel process respawned during admission close.' }
-    $tunnels = @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'")
-    if ($tunnels.Count -ne 0) { throw 'Tunnel process respawned during admission close.' }
-    foreach ($launcher in $launchers) {
-        if (Get-CimInstance Win32_Process -Filter "ProcessId=$($launcher.ProcessId)" -ErrorAction SilentlyContinue) { throw 'Dedicated tunnel launcher remained after admission close.' }
+    $currentTunnel = Get-CimInstance Win32_Process -Filter "ProcessId=$($Tunnel.ProcessId)" -ErrorAction SilentlyContinue
+    if (-not $currentTunnel -or (Get-ProcessCreationKey $currentTunnel) -ne $tunnelKey -or [string]$currentTunnel.CommandLine -cne [string]$Tunnel.CommandLine) {
+        throw 'Verified tunnel identity changed during admission close.'
     }
-    Assert-AdmissionClosed $Root
+    Stop-Process -Id ([int]$Tunnel.ProcessId) -ErrorAction Stop
+    Wait-ProcessExit $launchers 15 'Dedicated tunnel launcher'
+    Wait-ProcessExit @($Tunnel) 15 'Verified tunnel process'
+    Assert-AdmissionClosed $Root $tunnelKeys
 }
 function Get-Snapshot([string]$Path) {
     $code = @'
@@ -125,6 +146,7 @@ $tunnelProfilePath = Join-Path (Join-Path $env:APPDATA 'tunnel-client') ($Expect
 if (-not (Test-Path -LiteralPath $tunnelProfilePath -PathType Leaf)) { throw 'Expected tunnel profile YAML absent.' }
 $tasks = @(Get-ACPTasks)
 Assert-TaskActions $tasks $root
+$initialTunnelKeys = @((Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'" | ForEach-Object { Get-ProcessCreationKey $_ }))
 $originalStates = @{}
 foreach ($task in $tasks) { $originalStates[$task.TaskName] = [string]$task.State }
 $disabledByUs = @()
@@ -153,14 +175,13 @@ try {
     })) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId=$($gateway.ProcessId)" -ErrorAction SilentlyContinue
         if (-not $current -or [string]$current.CommandLine -cne [string]$gateway.CommandLine) { throw "Gateway identity changed before admission close: $($gateway.ProcessId)" }
-        Stop-Process -Id ([int]$gateway.ProcessId) -Force -ErrorAction Stop
-        $closed = Get-CimInstance Win32_Process -Filter "ProcessId=$($gateway.ProcessId)" -ErrorAction SilentlyContinue
-        if ($closed) { throw "Gateway remained after admission close: $($gateway.ProcessId)" }
+        Stop-Process -Id ([int]$gateway.ProcessId) -ErrorAction Stop
+        Wait-ProcessExit @($gateway) 15 "Gateway $($gateway.ProcessId)"
     }
-    Assert-AdmissionClosed $root
+    Assert-AdmissionClosed $root $initialTunnelKeys
     $deadline = (Get-Date).AddSeconds($IdleTimeoutSeconds)
     do {
-        Assert-AdmissionClosed $root
+        Assert-AdmissionClosed $root $initialTunnelKeys
         $processes = @(Get-ProcessInventory $root)
         $primary = Get-Snapshot $db; $batch = Get-Snapshot $batchDb
         $idle = $true
@@ -173,7 +194,7 @@ try {
         if ((Get-Date) -ge $deadline) { throw 'Timed out waiting for both ACP databases to become idle.' }
         Start-Sleep -Seconds $PollSeconds
     } while ($true)
-    Assert-AdmissionClosed $root
+    Assert-AdmissionClosed $root $initialTunnelKeys
     $finalPrimary = Get-Snapshot $db
     $finalBatch = Get-Snapshot $batchDb
     Assert-Idle $finalPrimary 'Final primary database check'
@@ -188,7 +209,7 @@ try {
     }
     $remainingWorkers = @(Get-ProcessInventory $root | Where-Object { $_.Name -match '^(python(w)?|powershell|pwsh|wscript|cscript)\.exe$' })
     if ($remainingWorkers.Count) { throw 'ACP worker or launcher remained after controlled stop.' }
-    Assert-AdmissionClosed $root
+    Assert-AdmissionClosed $root $initialTunnelKeys
 
     foreach ($process in $processes) {
         $remaining = Get-CimInstance Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
