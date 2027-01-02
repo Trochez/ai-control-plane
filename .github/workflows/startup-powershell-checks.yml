@@ -62,17 +62,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           python -m pip install psutil
           if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
-          $manifest = Get-Content -Raw 'ai-control-plane-mcp/installed-source-manifest.json' | ConvertFrom-Json
-          foreach ($entry in $manifest.files.PSObject.Properties) {
-            if ($entry.Name -match '^ai-control-plane-mcp/cli-autonomy/[^/]+$') {
-              if ((Get-FileHash -LiteralPath $entry.Name -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.Value) {
-                throw "Payload hash mismatch: $($entry.Name)"
-              }
-            }
-          }
+          python ai-control-plane-mcp/cli-autonomy/update_migration_manifest.py --check
+          if ($LASTEXITCODE -ne 0) { throw 'Git-normalized manifest verification failed' }
           Push-Location ai-control-plane-mcp/cli-autonomy
           try {
-            python -m unittest -v test_bridge test_research_policy test_multicli test_background test_daily_start_gate test_migration_coordinator
+            python -m unittest -v test_bridge test_research_policy test_multicli test_background test_daily_start_gate test_migration_coordinator test_process_fence
             if ($LASTEXITCODE -ne 0) { throw 'Windows background fixture/regression failed' }
           } finally { Pop-Location }
 

@@ -114,8 +114,11 @@
     "ai-control-plane-mcp/cli-autonomy/Test-ACP-DailyStart.ps1": "b4383ba9b3b72dff189535cc6cb10e54ba3e6d55e8513880415c6ba34682421c",
     "ai-control-plane-mcp/docs/OPERATIONS_EN.md": "da260e2cca33f45bb20c26334332948e578a086359cd5bb44778da7af25b13d4",
     "ai-control-plane-mcp/docs/OPERATIONS_ES.md": "8a4b18b88f5039a2881ce1cf0edb615e701b6c092a524314ecd77e7919c61be2",
+    "ai-control-plane-mcp/cli-autonomy/test_legacy_profile_identity.py": "e8280cc54c98070dd5a01cf3ed65170a4980347ef81253a059e10070a01e643f",
     "ai-control-plane-mcp/cli-autonomy/test_daily_start_gate.py": "52e0e4df05224375888fed7baf4fa9b8686e1154014afeb6c17e9d0b6b5a616d",
-    "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "8b0e4e717f789d81c8f9e9ddaac4ac78faea17a8a461bc0be96120513bf63eb2"
+    "ai-control-plane-mcp/cli-autonomy/ACP-DailyHealth.ps1": "8b0e4e717f789d81c8f9e9ddaac4ac78faea17a8a461bc0be96120513bf63eb2",
+    "ai-control-plane-mcp/cli-autonomy/Deploy-ACP-Operator.ps1": "d3dc822cbe23aca1bcac73361480367c7220d6a51c85700385561e752730e273",
+    "ai-control-plane-mcp/cli-autonomy/Migrate-ACP-Coordinator.ps1": "272667885d5750d30643ec7e51b9a09e5090ef469dd84288f61369e463968eba"
   },
   "notes": "Background worker, recoverable dispatch and daily startup candidate; source manifest retains existing installation scope. Migration coordinator is diagnostic only; Apply remains blocked pending runtime acceptance. Manifest hashes describe repository bytes, not live parity.",
   "distribution": "0.0.1-beta.1"
